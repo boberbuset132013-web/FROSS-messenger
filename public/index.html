@@ -44,6 +44,8 @@ label{display:block;font-size:12px;color:var(--muted);margin-top:6px}
 .call-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;text-align:left}
 .call-tools label{margin:0}.call-tools select{margin:4px 0 0;padding:7px}
 #remote-screen{display:none;width:100%;max-height:42vh;background:#000;border-radius:12px;margin-top:12px}
+.msg video,.message-video{display:block;width:auto;max-width:min(420px,100%);max-height:280px;object-fit:contain;border-radius:10px;margin:5px 0}
+@media(min-width:701px){.call-universe{min-height:min(540px,82dvh)}.call-planet{width:min(62vw,310px)}.call-avatar-wrap{width:112px;height:112px}.call-card .av{width:88px;height:88px}.call-starfield{opacity:.4}}
 #local-screen-preview{display:none}
 #call-layer{position:fixed;inset:0;background:#000b;display:none;place-items:center;padding:18px;z-index:30;backdrop-filter:blur(8px)}
 #call-layer.open{display:grid}
@@ -512,7 +514,7 @@ body.audio-dock-on #app{padding-top:calc(72px + env(safe-area-inset-top))}
 /* Cinematic call window with a planet, orbiting rings and the real profile avatar */
 #call-layer{position:fixed;inset:0;z-index:90;display:none;place-items:center;padding:18px;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#482066a8 0%,#160a27ed 55%,#090511f5 100%);backdrop-filter:blur(12px)}
 #call-layer.open{display:grid}
-.call-universe{position:relative;isolation:isolate;width:min(540px,100%);min-height:min(720px,94dvh);display:grid;place-items:center;overflow:hidden;border-radius:30px;background:radial-gradient(ellipse at 50% 35%,#54277570,transparent 52%),linear-gradient(180deg,#170d29db,#0d0819ed);border:1px solid #bb82e44d}
+.call-universe{position:relative;isolation:isolate;width:min(540px,100%);min-height:min(560px,88dvh);display:grid;place-items:center;overflow:hidden;border-radius:30px;background:radial-gradient(ellipse at 50% 35%,#54277570,transparent 52%),linear-gradient(180deg,#170d29db,#0d0819ed);border:1px solid #bb82e44d}
 .call-starfield{position:absolute;inset:0;opacity:.75;background-image:radial-gradient(#ecd7ff9c 1px,transparent 1.5px),radial-gradient(#a966ec88 1px,transparent 1.5px);background-size:39px 39px,71px 71px;background-position:5px 8px,19px 25px;animation:call-stars-drift 28s linear infinite}
 .call-planet{position:absolute;z-index:-1;width:min(76vw,390px);aspect-ratio:1;border-radius:50%;top:10%;left:50%;transform:translateX(-50%);background:radial-gradient(circle at 32% 23%,#f4d9ff 0,#c589e9 5%,#8a4eb6 20%,#49236f 48%,#21102f 72%,#100919 100%);box-shadow:inset -30px -18px 44px #08030eaa,0 0 65px #a855f733}
 .call-planet:after{content:"";position:absolute;left:-17%;right:-17%;top:41%;height:24%;border:2px solid #d6a8ff76;border-left-color:#8b54b7aa;border-right-color:#e7c5ff7a;border-radius:50%;transform:rotate(-17deg);box-shadow:0 0 20px #a855f766}
