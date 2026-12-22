@@ -396,8 +396,32 @@ async function openLiveCall(request,env,url){
 }
 
 const FIREBASE_WEB_API_KEY="AIzaSyBflnOcg4btfTRLgFWV1HT47j0fcnC15d4";
+async function proxyFirebaseAuthHelper(request,url){
+  if(!["GET","POST"].includes(request.method))return new Response("Method not allowed.",{status:405});
+  const pathname=url.pathname;
+  if(!(pathname.startsWith("/__/auth/")||pathname==="/__/firebase/init.json"))return new Response("Not found.",{status:404});
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(declared>1024*1024)return new Response("Request too large.",{status:413});
+  const headers=new Headers(request.headers);
+  for(const name of ["host","content-length","connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  const body=request.method==="GET"?undefined:await request.arrayBuffer();
+  if(body&&body.byteLength>1024*1024)return new Response("Request too large.",{status:413});
+  const upstream=await fetch(new Request("https://fross-ca5d6.firebaseapp.com"+pathname+url.search,{method:request.method,headers,body,redirect:"manual"}));
+  const outHeaders=new Headers();
+  for(const name of ["content-type","cache-control","location","set-cookie","content-security-policy","x-content-type-options"]) {
+    const value=upstream.headers.get(name);if(value)outHeaders.set(name,value);
+  }
+  const location=outHeaders.get("location");
+  if(location) {
+    try {
+      const redirect=new URL(location,"https://fross-ca5d6.firebaseapp.com");
+      if(redirect.hostname==="fross-ca5d6.firebaseapp.com"&&(redirect.pathname.startsWith("/__/auth/")||redirect.pathname.startsWith("/__/firebase/")))outHeaders.set("location",url.origin+redirect.pathname+redirect.search+redirect.hash);
+    } catch {}
+  }
+  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:outHeaders});
+}
 function isFirebaseAuthEndpoint(path){
-  return path==="/v1/token" || /^\/v1\/accounts:[A-Za-z0-9]+$/.test(path) || /^\/v1\/projects\/[A-Za-z0-9_-]+\/accounts$/.test(path);
+  return path==="/v1/token" || path==="/v1/projects" || /^\/v1\/accounts:[A-Za-z0-9]+$/.test(path) || /^\/v1\/projects\/[A-Za-z0-9_-]+\/accounts$/.test(path);
 }
 async function proxyFirebaseAuth(request,url){
   if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed."},405);
@@ -408,7 +432,7 @@ async function proxyFirebaseAuth(request,url){
   if(declared>1024*1024)return json({error:"Firebase Auth request is too large."},413);
   const targetHost=url.pathname==="/v1/token"?"securetoken.googleapis.com":"identitytoolkit.googleapis.com";
   const headers=new Headers(request.headers);
-  for(const name of ["host","origin","content-length","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  for(const name of ["host","content-length","connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
   const body=request.method==="GET"?undefined:await request.arrayBuffer();
   if(body&&body.byteLength>1024*1024)return json({error:"Firebase Auth request is too large."},413);
   const target="https://"+targetHost+url.pathname+url.search;
@@ -430,13 +454,13 @@ async function proxyFirebaseFirestore(request,url){
   const declared=Number(request.headers.get("Content-Length")||0);
   if(declared>8*1024*1024)return json({error:"Firestore request is too large."},413);
   const headers=new Headers(request.headers);
-  for(const name of ["host","origin","content-length","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  for(const name of ["host","content-length","connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
   const body=request.method==="GET"?undefined:await request.arrayBuffer();
   if(body&&body.byteLength>8*1024*1024)return json({error:"Firestore request is too large."},413);
   const target="https://firestore.googleapis.com"+url.pathname+url.search;
   const upstream=await fetch(new Request(target,{method:request.method,headers,body,redirect:"manual"}));
   const responseHeaders=new Headers();
-  for(const name of ["content-type","content-encoding","content-range","retry-after"]) {
+  for(const name of ["content-type","content-range","retry-after"]) {
     const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
   }
   responseHeaders.set("Cache-Control","no-store");
@@ -466,7 +490,7 @@ function corsResponse(request,response){
   headers.set("Access-Control-Allow-Origin",origin);
   headers.set("Access-Control-Allow-Methods","GET, POST, OPTIONS");
   const requested=(request.headers.get("Access-Control-Request-Headers")||"").split(",").map(value=>value.trim().toLowerCase()).filter(Boolean);
-  const allowedHeaders=new Set(["authorization","content-type","x-firebase-locale","x-firebase-gmpid","x-firebase-client","x-firebase-client-log-type","x-client-version","x-goog-api-client","x-goog-request-params","x-user-agent","x-http-session-id"]);
+  const allowedHeaders=new Set(["authorization","content-type","x-firebase-locale","x-firebase-gmpid","x-firebase-client","x-firebase-client-log-type","x-client-version","x-goog-api-key","x-goog-api-client","x-goog-request-params","x-goog-authuser","x-goog-pageid","x-user-agent","x-http-session-id"]);
   headers.set("Access-Control-Allow-Headers",requested.length?requested.filter(value=>allowedHeaders.has(value)).join(", "):"Authorization, Content-Type, X-Firebase-Locale, X-Firebase-GMPID, X-Firebase-Client");
   headers.set("Access-Control-Max-Age","86400");
   headers.append("Vary","Origin");
@@ -511,6 +535,10 @@ export class CallRoom {
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  if(url.pathname.startsWith("/__/auth/")||url.pathname==="/__/firebase/init.json"){
+    try{return await proxyFirebaseAuthHelper(request,url)}
+    catch(error){console.error("FROSS Auth helper proxy failed:",error?.message||error);return new Response("Firebase Auth helper temporarily unavailable.",{status:502})}
+  }
   const authEndpoint=isFirebaseAuthEndpoint(url.pathname);
   const firestoreEndpoint=isFirebaseFirestoreEndpoint(url.pathname);
   if((authEndpoint||firestoreEndpoint)&&request.method==="OPTIONS")
