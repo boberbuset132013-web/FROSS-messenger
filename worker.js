@@ -395,6 +395,30 @@ async function openLiveCall(request,env,url){
   return await stub.fetch(new Request("https://call-room/live",{headers,method:"GET"}));
 }
 
+const FIREBASE_WEB_API_KEY="AIzaSyBflnOcg4btfTRLgFWV1HT47j0fcnC15d4";
+function isFirebaseAuthEndpoint(path){
+  return path==="/v1/token" || /^\/v1\/accounts:[A-Za-z0-9]+$/.test(path) || /^\/v1\/projects\/[A-Za-z0-9_-]+\/accounts$/.test(path);
+}
+async function proxyFirebaseAuth(request,url){
+  if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed."},405);
+  if(!isFirebaseAuthEndpoint(url.pathname))return json({error:"Firebase Auth endpoint is not allowed."},404);
+  const keys=url.searchParams.getAll("key");
+  if(keys.length!==1||keys[0]!==FIREBASE_WEB_API_KEY)return json({error:"Invalid Firebase API key."},403);
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(declared>1024*1024)return json({error:"Firebase Auth request is too large."},413);
+  const targetHost=url.pathname==="/v1/token"?"securetoken.googleapis.com":"identitytoolkit.googleapis.com";
+  const headers=new Headers(request.headers);
+  for(const name of ["host","origin","referer","content-length","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  const body=request.method==="GET"?undefined:await request.arrayBuffer();
+  if(body&&body.byteLength>1024*1024)return json({error:"Firebase Auth request is too large."},413);
+  const target="https://"+targetHost+url.pathname+url.search;
+  const upstream=await fetch(new Request(target,{method:request.method,headers,body,redirect:"manual"}));
+  const responseHeaders=new Headers();
+  const contentType=upstream.headers.get("content-type");if(contentType)responseHeaders.set("Content-Type",contentType);
+  responseHeaders.set("Cache-Control","no-store");
+  const retryAfter=upstream.headers.get("retry-after");if(retryAfter)responseHeaders.set("Retry-After",retryAfter);
+  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
+}
 async function api(request,env,url){
   if(request.method==="POST"&&url.pathname==="/api/system/inbox")return await getSystemInbox(request,env);
   if(request.method==="POST"&&url.pathname==="/api/system/read")return await markSystemInboxRead(request,env);
@@ -417,7 +441,9 @@ function corsResponse(request,response){
   const headers=new Headers(response.headers);
   headers.set("Access-Control-Allow-Origin",origin);
   headers.set("Access-Control-Allow-Methods","GET, POST, OPTIONS");
-  headers.set("Access-Control-Allow-Headers","Authorization, Content-Type");
+  const requested=(request.headers.get("Access-Control-Request-Headers")||"").split(",").map(value=>value.trim().toLowerCase()).filter(Boolean);
+  const allowedHeaders=new Set(["authorization","content-type","x-firebase-locale","x-firebase-gmpid","x-firebase-client","x-firebase-client-log-type","x-client-version"]);
+  headers.set("Access-Control-Allow-Headers",requested.length?requested.filter(value=>allowedHeaders.has(value)).join(", "):"Authorization, Content-Type, X-Firebase-Locale, X-Firebase-GMPID, X-Firebase-Client");
   headers.set("Access-Control-Max-Age","86400");
   headers.append("Vary","Origin");
   if(response.webSocket)return new Response(null,{status:101,webSocket:response.webSocket,headers});
@@ -461,6 +487,12 @@ export class CallRoom {
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  if(url.pathname.startsWith("/v1/")&&request.method==="OPTIONS")
+    return corsResponse(request,new Response(null,{status:204}));
+  if(url.pathname.startsWith("/v1/")){try{return corsResponse(request,await proxyFirebaseAuth(request,url))}catch(error){
+    console.error("FROSS Firebase Auth proxy failed:",error?.message||error);
+    return corsResponse(request,json({error:"Firebase Authentication temporarily unavailable through FROSS.",detail:String(error?.message||"upstream error").slice(0,220)},502));
+  }}
   if(url.pathname.startsWith("/api/")&&request.method==="OPTIONS")
     return corsResponse(request,new Response(null,{status:204}));
   if(url.pathname.startsWith("/api/")){try{return corsResponse(request,await api(request,env,url))}catch(error){
