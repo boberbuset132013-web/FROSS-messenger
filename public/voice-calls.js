@@ -258,7 +258,6 @@ function stopMedia() {
   if(call?.docStop)call.docStop();
   stopLiveAudio(call);
   if(call?.stream)call.stream.getTracks().forEach(track=>track.stop());
-  if(screenStream){screenStream.getTracks().forEach(track=>track.stop());screenStream=null}
   if(remoteScreen){remoteScreen.pause();remoteScreen.srcObject=null;remoteScreen.style.display="none"}
   if($("call-layer"))delete $("call-layer").dataset.callPhase;
   if(audioElement){audioElement.pause();audioElement.srcObject=null;audioElement.remove();audioElement=null}
@@ -274,6 +273,34 @@ async function finishCall(status = "ended") {
     console.warn("Could not update call state:", e);
   }
   stopMedia();
+}
+function watchCallDocument(callId) {
+  const call=activeCall;if(!call)return;
+  call.docStop=onSnapshot(doc(db,"calls",callId),snapshot=>{
+    if(!snapshot.exists()||activeCall!==call)return;
+    const data=snapshot.data();
+    if(data.status==="declined"){
+      playCallEndTone(callId);stopRingbackTone();$("call-status").textContent="Собеседник отклонил звонок.";
+      setTimeout(()=>{if(activeCall===call)stopMedia()},1200);return;
+    }
+    if(data.status==="ended"){
+      playCallEndTone(callId);stopRingbackTone();$("call-status").textContent="Звонок завершён.";
+      setTimeout(()=>{if(activeCall===call)stopMedia()},700);return;
+    }
+    if(call.role==="caller"&&data.status==="accepted"&&!call.liveSocket&&!call.liveStarting){
+      stopRingbackTone();$("call-status").textContent="Собеседник ответил. Подключаем голосовой канал…";void startLiveAudio(call);
+    }
+  },error=>{$("call-status").textContent="Связь с сервером потеряна: "+error.message});
+}
+async function getMicrophone() {
+  if(!window.isSecureContext)throw new Error("Для звонка открой FROSS по защищённому адресу HTTPS.");
+  const mediaDevices=navigator.mediaDevices;
+  if(!mediaDevices?.getUserMedia)throw new Error("Этот браузер не предоставляет доступ к микрофону. Обнови Chrome.");
+  try{return await mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})}
+  catch(error){
+    if(["OverconstrainedError","ConstraintNotSatisfiedError","NotFoundError"].includes(error?.name))return await mediaDevices.getUserMedia({audio:true,video:false});
+    throw error;
+  }
 }
 async function generateCallIdentity(){
   for(let attempt=0;attempt<12;attempt++){
