@@ -359,8 +359,9 @@ async function startOutgoingCall() {
     const participantUids=[profile.uid,calleeUid];
     await setDoc(callRef,{
       chatId,callId,callCode,callerUid:profile.uid,calleeUid,participantUids,
-      status:"ringing",createdAt:serverTimestamp()
+      status:"preparing",createdAt:serverTimestamp()
     });
+    await updateDoc(callRef,{status:"ringing",updatedAt:serverTimestamp()});
     activeCall={id:callId,callCode,ref:callRef,role:"caller",stream,peerProfile,liveSocket:null,liveStarting:false};
     showCall(callDisplayName(peerProfile),"Вызов… идут гудки",callDisplayName(peerProfile)[0]||"☎",[
       {label:"Завершить",danger:true,onClick:()=>finishCall("ended")}
