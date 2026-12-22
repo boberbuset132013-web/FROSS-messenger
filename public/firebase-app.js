@@ -236,7 +236,7 @@ function authError(e) {
     "auth/unauthorized-domain":"Добавьте домен сайта в Firebase Authentication → Settings → Authorized domains.",
     "auth/popup-blocked":"Разрешите всплывающие окна для входа через Google.",
     "auth/popup-closed-by-user":"Окно Google было закрыто.",
-    "auth/network-request-failed":"Не удалось связаться с Firebase Authentication. Проверь подключение, отключи блокировщик для сайта и попробуй другую сеть. Если ошибка повторяется, Firebase может быть недоступен в этой сети.",
+    "auth/network-request-failed":"Не удалось связаться с Firebase Authentication через сервер FROSS. Обнови страницу и попробуй снова. Если ошибка повторяется, проверь доступность сервера FROSS или напиши в поддержку.",
     "auth/internal-error":"Firebase Authentication вернул внутреннюю ошибку. Обнови страницу и попробуй снова.",
     "auth/web-storage-unsupported":"Браузер блокирует хранилище, необходимое для входа. Разреши cookies и хранилище сайта.",
     "auth/account-exists-with-different-credential":"Для этого email уже существует аккаунт с другим способом входа.",
