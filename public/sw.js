@@ -1,4 +1,4 @@
-const CACHE="fross-shell-v45";
+const CACHE="fross-shell-v46";
 const SHELL=["/","/index.html","/firebase-app.js","/chat-features.js","/voice-calls.js","/space-ui.css","/manifest.webmanifest","/fross-icon.webp","/fross-mascot.webp"];
 self.addEventListener("install",event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
@@ -10,28 +10,32 @@ self.addEventListener("activate",event=>event.waitUntil((async()=>{
  await self.clients.claim();
 })()));
 self.addEventListener("message",event=>{if(event.data?.type==="SKIP_WAITING")self.skipWaiting()});
+function cacheResponse(request,response,event){
+ if(!response.ok)return;
+ let copy;
+ try{copy=response.clone()}catch(error){console.warn("FROSS cache clone skipped:",error);return}
+ event.waitUntil(caches.open(CACHE).then(cache=>cache.put(request,copy)).catch(error=>console.warn("FROSS cache write skipped:",error)));
+}
 self.addEventListener("fetch",event=>{
  const request=event.request,url=new URL(request.url);
  if(request.method!=="GET"||url.origin!==self.location.origin)return;
  if(request.mode==="navigate"){
   event.respondWith(fetch(request).then(response=>{
-   const copy=response.clone();caches.open(CACHE).then(cache=>cache.put("/index.html",copy));return response;
+   cacheResponse("/index.html",response,event);return response;
   }).catch(()=>caches.match("/index.html")));
   return;
  }
  const appCode=/\.(?:js|css)$/i.test(url.pathname);
  if(appCode){
   event.respondWith(fetch(request).then(response=>{
-   if(response.ok)caches.open(CACHE).then(cache=>cache.put(request,response.clone()));
-   return response;
+   cacheResponse(request,response,event);return response;
   }).catch(()=>caches.match(request)));
   return;
  }
  event.respondWith(caches.match(request).then(cached=>{
   if(cached)return cached;
   return fetch(request).then(response=>{
-   if(response.ok)caches.open(CACHE).then(cache=>cache.put(request,response.clone()));
-   return response;
+   cacheResponse(request,response,event);return response;
   });
  }));
 });
