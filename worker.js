@@ -408,7 +408,7 @@ async function proxyFirebaseAuth(request,url){
   if(declared>1024*1024)return json({error:"Firebase Auth request is too large."},413);
   const targetHost=url.pathname==="/v1/token"?"securetoken.googleapis.com":"identitytoolkit.googleapis.com";
   const headers=new Headers(request.headers);
-  for(const name of ["host","origin","referer","content-length","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  for(const name of ["host","origin","content-length","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
   const body=request.method==="GET"?undefined:await request.arrayBuffer();
   if(body&&body.byteLength>1024*1024)return json({error:"Firebase Auth request is too large."},413);
   const target="https://"+targetHost+url.pathname+url.search;
