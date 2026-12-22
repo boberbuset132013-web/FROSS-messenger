@@ -180,6 +180,9 @@ async function googleLogin(){
     creatingAccount = false;
     await boot(user);
   }catch(e){
+    if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e?.code)){
+      try{const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});await signInWithRedirect(auth,provider);return}catch(redirectError){e=redirectError}
+    }
     if (e?.code === "auth/account-exists-with-different-credential") {
       try {
         const linkedUser = await linkGoogleToExistingAccount(e);
@@ -1930,10 +1933,10 @@ async function openChatSettings(){
           const token=await currentUser.getIdToken(true);
           const response=await fetch("https://us-central1-fross-ca5d6.cloudfunctions.net/deleteGroupForEveryone",{
             method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},
-            body:JSON.stringify({chatId:cur})
+            body:JSON.stringify({chatId:chat.id})
           });
           const result=await response.json().catch(()=>({}));
-          if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+          if(!response.ok)throw new Error((result.error||"Сервер не смог удалить группу.")+" (HTTP "+response.status+(result.code?", "+result.code:"")+")");
           closeM();cur="";document.body.classList.remove("ch");chats=chats.filter(item=>item.id!==chat.id);renderList();head();subscribeMessages();
         }catch(error){$("chat-settings-error").textContent=error.message||authError(error);button.disabled=false;button.textContent="Удалить группу у всех участников"}
       };
