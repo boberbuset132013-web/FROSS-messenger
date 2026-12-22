@@ -420,8 +420,9 @@ async function proxyFirebaseAuth(request,url){
   return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
 }
 function isFirebaseFirestoreEndpoint(path){
+  const prefix="/v1/projects/fross-ca5d6/databases/(default)/documents";
   return path.startsWith("/google.firestore.v1.Firestore/")
-    || /^\\/v1\\/projects\\/fross-ca5d6\\/databases\\/\\(default\\)\\/documents(?:\\/|:)/.test(path);
+    || (path.startsWith(prefix)&&(path.length===prefix.length||path[prefix.length]==="/"||path[prefix.length]===":"));
 }
 async function proxyFirebaseFirestore(request,url){
   if(!["GET","POST"].includes(request.method))return json({error:"Firestore method is not allowed."},405);
@@ -510,13 +511,15 @@ export class CallRoom {
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
-  if((url.pathname.startsWith("/v1/")||url.pathname.startsWith("/google.firestore.v1.Firestore/"))&&request.method==="OPTIONS")
+  const authEndpoint=isFirebaseAuthEndpoint(url.pathname);
+  const firestoreEndpoint=isFirebaseFirestoreEndpoint(url.pathname);
+  if((authEndpoint||firestoreEndpoint)&&request.method==="OPTIONS")
     return corsResponse(request,new Response(null,{status:204}));
-  if(url.pathname.startsWith("/v1/")){try{return corsResponse(request,await proxyFirebaseAuth(request,url))}catch(error){
+  if(authEndpoint){try{return corsResponse(request,await proxyFirebaseAuth(request,url))}catch(error){
     console.error("FROSS Firebase Auth proxy failed:",error?.message||error);
     return corsResponse(request,json({error:"Firebase Authentication temporarily unavailable through FROSS.",detail:String(error?.message||"upstream error").slice(0,220)},502));
   }}
-  if(url.pathname.startsWith("/google.firestore.v1.Firestore/")||isFirebaseFirestoreEndpoint(url.pathname)){try{return corsResponse(request,await proxyFirebaseFirestore(request,url))}catch(error){
+  if(firestoreEndpoint){try{return corsResponse(request,await proxyFirebaseFirestore(request,url))}catch(error){
     console.error("FROSS Firestore proxy failed:",error?.message||error);
     return corsResponse(request,json({error:"Firestore temporarily unavailable through FROSS.",detail:String(error?.message||"upstream error").slice(0,220)},502));
   }}
