@@ -3,7 +3,7 @@ import { uploadChatFile, createUploadProgress, appendMentionText, appendReadRece
 import {
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   onAuthStateChanged, signOut, updatePassword, reauthenticateWithCredential, reauthenticateWithPopup,
-  EmailAuthProvider, deleteUser, GoogleAuthProvider, signInWithPopup, linkWithCredential,
+  EmailAuthProvider, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, linkWithCredential,
   sendEmailVerification
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
@@ -54,7 +54,7 @@ function authEmail(username) {
 }
 function showLogin() {
   $("auth").style.display="grid"; $("app").style.display="none"; $("auth").scrollTop=0;
-  $("ac").innerHTML='<div class="logo">FROSS</div><p class="mut">Вход в мессенджер</p><label>Email (для старых перенесённых аккаунтов — username)</label><input id="lu" type="text" autocomplete="username" maxlength="120" placeholder="name@example.com"><label>Пароль</label><input id="lp" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"><div class="err" id="le"></div><div class="row"><button class="pr" id="lg">Войти</button><button id="gr">Google</button></div><p style="text-align:center" class="mut">Нет аккаунта? <button class="ic" style="font-size:15px;color:var(--accent)" id="rg">Регистрация</button></p>';
+  $("ac").innerHTML=`<div class="logo">FROSS</div><p class="mut">Вход в мессенджер</p><label>Email (для старых перенесённых аккаунтов — username)</label><input id="lu" type="text" autocomplete="username" maxlength="120" placeholder="name@example.com"><label>Пароль</label><input id="lp" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"><div class="err" id="le" role="alert" aria-live="polite"></div><div class="row auth-actions"><button class="pr" id="lg">Войти</button><button type="button" id="gr" class="google-login">Продолжить с Google</button></div><div class="auth-register"><span>Нет аккаунта?</span><button type="button" id="rg" class="auth-register-button">Регистрация</button></div>`;
   $("rg").onclick=()=>{W={username:"",email:"",password:"",display_name:"",bio:"",avatar:"",settings:{...DEF}};wiz(1)};
   $("gr").onclick=googleLogin;
   $("lg").onclick=async()=>{try{
@@ -147,7 +147,10 @@ async function linkGoogleToExistingAccount(error) {
 async function googleLogin(){
   try{
     creatingAccount = true;
-    const result = await signInWithPopup(auth,new GoogleAuthProvider());
+    const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});
+    const mobile=window.matchMedia?.("(max-width: 700px)").matches||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if(mobile){await signInWithRedirect(auth,provider);return;}
+    const result = await signInWithPopup(auth,provider);
     const user = result.user;
     const profile = await getDoc(doc(db,"publicUsers",user.uid));
     if (!profile.exists()) {
@@ -222,6 +225,9 @@ function authError(e) {
     "auth/unauthorized-domain":"Добавьте домен сайта в Firebase Authentication → Settings → Authorized domains.",
     "auth/popup-blocked":"Разрешите всплывающие окна для входа через Google.",
     "auth/popup-closed-by-user":"Окно Google было закрыто.",
+    "auth/network-request-failed":"Не удалось связаться с Firebase Authentication. Проверь подключение, отключи блокировщик для сайта и попробуй другую сеть. Если ошибка повторяется, Firebase может быть недоступен в этой сети.",
+    "auth/internal-error":"Firebase Authentication вернул внутреннюю ошибку. Обнови страницу и попробуй снова.",
+    "auth/web-storage-unsupported":"Браузер блокирует хранилище, необходимое для входа. Разреши cookies и хранилище сайта."
     "auth/account-exists-with-different-credential":"Для этого email уже существует аккаунт с другим способом входа.",
     "permission-denied":"Firestore Rules запретили операцию. Проверьте опубликованные правила Firestore.",
   };
@@ -2286,7 +2292,28 @@ async function resetAccountSession(){
   document.body.classList.remove("ch");const composer=document.querySelector(".comp");if(composer)composer.style.display="none";
 }
 async function logout(){closeM();await resetAccountSession();await signOut(auth);}
-async function bootFromAuth(user){await boot(user)}
+async function completeGoogleAccount(user){
+  if(!user?.providerData?.some(item=>item.providerId==="google.com"))return;
+  const existing=await getDoc(doc(db,"publicUsers",user.uid));
+  if(existing.exists())return;
+  creatingAccount=true;
+  try{
+    const details=await askGoogleProfile(user);
+    if(!details){await signOut(auth);return}
+    const usernameLower=details.username.toLowerCase();
+    await runTransaction(db,async tx=>{
+      const indexRef=doc(db,"usernameIndex",usernameLower),taken=await tx.get(indexRef);
+      if(taken.exists())throw new Error("username-taken");
+      tx.set(indexRef,{uid:user.uid,username:usernameLower,usernameLower,createdAt:serverTimestamp()});
+      tx.set(doc(db,"publicUsers",user.uid),{username:usernameLower,usernameLower,displayName:details.displayName,bio:"",avatarUrl:user.photoURL||"",lastSeenAt:serverTimestamp()});
+      tx.set(doc(db,"users",user.uid),{contactEmail:user.email||"",settings:{...DEF},createdAt:serverTimestamp(),authProvider:"google"});
+    });
+  }finally{creatingAccount=false}
+}
+async function bootFromAuth(user){
+  try{await completeGoogleAccount(user);if(auth.currentUser?.uid===user.uid)await boot(user)}
+  catch(error){creatingAccount=false;console.error("FROSS Google account setup:",error);showLogin();const target=$("le");if(target)target.textContent=error?.message==="username-taken"?"Это имя пользователя уже занято. Выбери другое.":authError(error);await signOut(auth).catch(()=>{})}
+}
 onAuthStateChanged(auth,async user=>{
   if(user){if(!creatingAccount){if(user.providerData.some(p=>p.providerId==="password")&&!user.emailVerified){const token=await user.getIdTokenResult();if(token.claims.legacyAccount!==true){signOut(auth);return}}bootFromAuth(user)}}
   else{
