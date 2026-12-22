@@ -92,7 +92,6 @@ let activeCall = null;
 let incomingStop = null;
 let audioElement = null;
 const seenIncoming = new Set();
-const remoteScreen=null;
 const micSelect=$("mic-device"),outputSelect=$("audio-device"),remoteScreen=$("remote-screen");
 async function refreshCallDevices(){
   if(!navigator.mediaDevices?.enumerateDevices)return;
