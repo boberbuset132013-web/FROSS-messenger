@@ -22,6 +22,7 @@ function stopLiveAudio(call){
   if(call.audioSource)try{call.audioSource.disconnect()}catch{}
   if(call.remoteGain)try{call.remoteGain.disconnect()}catch{}
   if(call.audioContext&&call.audioContext.state!=="closed")void call.audioContext.close().catch(()=>{});
+  if(callAudioContext===call.audioContext)callAudioContext=null;
   call.audioProcessor=call.audioSource=call.remoteGain=call.audioContext=null;
   call.nextPlaybackAt=0;
 }
@@ -45,12 +46,13 @@ async function startLiveAudio(call){
     endpoint.pathname="/api/calls/live/"+encodeURIComponent(call.id);endpoint.search="";
     const socket=new WebSocket(endpoint.toString(),["fross","fross-auth."+token]);
     socket.binaryType="arraybuffer";call.liveSocket=socket;
-    socket.onopen=()=>{
+    socket.onopen=async()=>{
       if(activeCall!==call){socket.close();return}
       try{
         const AudioContextClass=window.AudioContext||window.webkitAudioContext;
         if(!AudioContextClass)throw new Error("Браузер не поддерживает аудиосвязь.");
-        const context=new AudioContextClass(),source=context.createMediaStreamSource(call.stream);
+        const context=getCallAudioContext();if(context.state!=="running")await context.resume();
+        const source=context.createMediaStreamSource(call.stream);
         const processor=context.createScriptProcessor(4096,1,1),silent=context.createGain();
         const remoteGain=context.createGain();remoteGain.gain.value=1;remoteGain.connect(context.destination);
         silent.gain.value=0;source.connect(processor);processor.connect(silent);silent.connect(context.destination);
@@ -136,7 +138,7 @@ let callAudioContext=null,ringOscillators=[],ringGain=null,ringTimer=null;
 function getCallAudioContext(){
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
   if(!AudioContextClass)return null;
-  if(!callAudioContext)callAudioContext=new AudioContextClass();
+  if(!callAudioContext||callAudioContext.state==="closed")callAudioContext=new AudioContextClass();
   return callAudioContext;
 }
 function unlockCallAudio(){
