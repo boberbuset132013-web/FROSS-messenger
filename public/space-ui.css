@@ -1785,3 +1785,38 @@ button:disabled{opacity:.58}
 #auth .auth-register-button:active,#auth .auth-actions button:active{transform:scale(.97)}
 @media(max-width:380px){#auth .auth-actions{grid-template-columns:1fr}#auth .auth-register{margin-top:14px}}
 @media(prefers-reduced-motion:reduce){#auth .card{animation:none!important}#auth .auth-register-button,#auth .auth-actions button{transition:none!important}}
+
+
+/* Call device selectors are visible above the action dock on desktop and mobile. */
+#call-layer.open .call-tools{
+  position:absolute!important;left:50%!important;bottom:calc(max(5.5%,env(safe-area-inset-bottom) + 28px) + 112px)!important;
+  transform:translateX(-50%)!important;z-index:8!important;display:grid!important;
+  grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;
+  width:min(560px,calc(100% - 32px))!important;margin:0!important;padding:0!important;
+  text-align:left!important;background:transparent!important;
+}
+#call-layer.open .call-tools label{display:block!important;min-width:0!important;color:#c5c7d2!important;font-size:12px!important;font-weight:650!important}
+#call-layer.open .call-tools select{
+  display:block!important;width:100%!important;min-width:0!important;height:42px!important;margin:5px 0 0!important;
+  padding:8px 30px 8px 11px!important;border:1px solid #ffffff26!important;border-radius:12px!important;
+  background:#1b1b25!important;color:#f5f5fa!important;font-size:13px!important;
+}
+#call-layer.open .call-actions{z-index:9!important}
+.call-actions button[data-action="mute"][aria-pressed="true"]{background:#393942!important;color:#a3a6b2!important;opacity:.86!important}
+.call-actions button[data-action="mute"][aria-pressed="true"] .call-action-icon{stroke:#a3a6b2!important}
+.call-avatar-wrap{width:min(38vw,260px)!important;height:min(38vw,260px)!important}
+@media(max-width:520px){
+  #call-layer.open .call-tools{width:calc(100% - 28px)!important;gap:7px!important;bottom:calc(max(6%,env(safe-area-inset-bottom) + 26px) + 108px)!important}
+  #call-layer.open .call-tools label{font-size:11px!important}
+  #call-layer.open .call-tools select{height:40px!important;padding:7px 24px 7px 8px!important;font-size:12px!important}
+  .call-avatar-wrap{width:min(34vw,220px)!important;height:min(34vw,220px)!important}
+}
+/* Desktop video previews stay compact; the viewer uses the available viewport. */
+@media(min-width:701px){
+  .msg video,.message-video{max-width:min(340px,100%)!important;max-height:190px!important}
+  .video-media-viewer .media-viewer-stage{padding:8px!important}
+  .media-viewer-video{width:auto!important;height:auto!important;max-width:min(1100px,94vw)!important;max-height:calc(100dvh - 88px)!important;object-fit:contain!important}
+}
+@media(max-width:700px){
+  .media-viewer-video{width:100%!important;height:auto!important;max-width:100%!important;max-height:calc(100dvh - 78px)!important;object-fit:contain!important}
+}
