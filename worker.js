@@ -382,7 +382,7 @@ async function openLiveCall(request,env,url){
   const authHeaders=new Headers(request.headers);authHeaders.set("Authorization","Bearer "+authProtocol.slice("fross-auth.".length));
   const identity=await verifyFirebaseToken(new Request(request,{headers:authHeaders}));
   const callId=String(url.pathname.split("/").pop()||"");
-  if(!/^\\d{9}$/.test(callId))return json({error:"Неверный номер звонка."},400);
+  if(!/^[0-9]{9}$/.test(callId))return json({error:"Неверный номер звонка."},400);
   const call=await firestoreGet("calls/"+encodeURIComponent(callId),identity.token);
   if(!call)return json({error:"Звонок не найден."},404);
   const fields=call.fields||{},participants=(fields.participantUids?.arrayValue?.values||[]).map(item=>item.stringValue);
@@ -402,7 +402,7 @@ async function api(request,env,url){
   if(request.method==="POST"&&url.pathname==="/api/phone/confirm")return await confirmPhoneVerification(request,env);
   if(request.method==="POST"&&url.pathname==="/api/telegram/webhook")return await telegramPhoneWebhook(request,env,url);
   if(request.method==="GET"&&url.pathname==="/api/calls/ice")return await callIceConfiguration(request,env);
-  if(request.method==="GET"&&/^\\/api\\/calls\\/live\\/\\d{9}$/.test(url.pathname))return await openLiveCall(request,env,url);
+  if(request.method==="GET"&&url.pathname.startsWith("/api/calls/live/"))return await openLiveCall(request,env,url);
   if(request.method==="POST"&&url.pathname==="/api/files/upload")return await upload(request,env,url);
   if(request.method==="POST"&&url.pathname==="/api/files/url")return await fileUrl(request,env);
   if(request.method==="POST"&&url.pathname==="/api/files/download")return await downloadFile(request,env);
