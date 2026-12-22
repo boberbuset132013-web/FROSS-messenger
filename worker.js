@@ -376,7 +376,11 @@ async function markSystemInboxRead(request,env){
 async function openLiveCall(request,env,url){
   if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return json({error:"Нужно WebSocket-соединение."},426);
   if(!env.CALL_ROOMS)return json({error:"Голосовой сервер ещё не подключён."},503);
-  const identity=await verifyFirebaseToken(request);
+  const protocols=(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(value=>value.trim());
+  const authProtocol=protocols.find(value=>value.startsWith("fross-auth."));
+  if(!authProtocol)return json({error:"Нет токена авторизации."},401);
+  const authHeaders=new Headers(request.headers);authHeaders.set("Authorization","Bearer "+authProtocol.slice("fross-auth.".length));
+  const identity=await verifyFirebaseToken(new Request(request,{headers:authHeaders}));
   const callId=String(url.pathname.split("/").pop()||"");
   if(!/^\\d{9}$/.test(callId))return json({error:"Неверный номер звонка."},400);
   const call=await firestoreGet("calls/"+encodeURIComponent(callId),identity.token);
@@ -432,7 +436,7 @@ export class CallRoom {
     this.state.acceptWebSocket(server);
     if(sockets.length)try{server.send(JSON.stringify({type:"peer-present"}))}catch{}
     for(const socket of sockets){try{socket.send(JSON.stringify({type:"peer-joined"}))}catch{}}
-    return new Response(null,{status:101,webSocket:client});
+    return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"fross"}});
   }
   webSocketMessage(sender,message){
     if(typeof message==="string"){
