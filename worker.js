@@ -373,6 +373,24 @@ async function markSystemInboxRead(request,env){
   return json({ok:true});
 }
 
+async function openLiveCall(request,env,url){
+  if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return json({error:"Нужно WebSocket-соединение."},426);
+  if(!env.CALL_ROOMS)return json({error:"Голосовой сервер ещё не подключён."},503);
+  const identity=await verifyFirebaseToken(request);
+  const callId=String(url.pathname.split("/").pop()||"");
+  if(!/^\\d{9}$/.test(callId))return json({error:"Неверный номер звонка."},400);
+  const call=await firestoreGet("calls/"+encodeURIComponent(callId),identity.token);
+  if(!call)return json({error:"Звонок не найден."},404);
+  const fields=call.fields||{},participants=(fields.participantUids?.arrayValue?.values||[]).map(item=>item.stringValue);
+  if(!participants.includes(identity.uid))return json({error:"Ты не участник этого звонка."},403);
+  const status=fields.status?.stringValue||"";
+  if(!["ringing","accepted"].includes(status))return json({error:"Звонок уже завершён."},410);
+  const id=env.CALL_ROOMS.idFromName(callId),stub=env.CALL_ROOMS.get(id);
+  const headers=new Headers(request.headers);
+  headers.set("X-FROSS-UID",identity.uid);headers.set("X-FROSS-CALL-ID",callId);
+  return await stub.fetch(new Request("https://call-room/live",{headers,method:"GET"}));
+}
+
 async function api(request,env,url){
   if(request.method==="POST"&&url.pathname==="/api/system/inbox")return await getSystemInbox(request,env);
   if(request.method==="POST"&&url.pathname==="/api/system/read")return await markSystemInboxRead(request,env);
@@ -380,6 +398,7 @@ async function api(request,env,url){
   if(request.method==="POST"&&url.pathname==="/api/phone/confirm")return await confirmPhoneVerification(request,env);
   if(request.method==="POST"&&url.pathname==="/api/telegram/webhook")return await telegramPhoneWebhook(request,env,url);
   if(request.method==="GET"&&url.pathname==="/api/calls/ice")return await callIceConfiguration(request,env);
+  if(request.method==="GET"&&/^\\/api\\/calls\\/live\\/\\d{9}$/.test(url.pathname))return await openLiveCall(request,env,url);
   if(request.method==="POST"&&url.pathname==="/api/files/upload")return await upload(request,env,url);
   if(request.method==="POST"&&url.pathname==="/api/files/url")return await fileUrl(request,env);
   if(request.method==="POST"&&url.pathname==="/api/files/download")return await downloadFile(request,env);
@@ -398,6 +417,41 @@ function corsResponse(request,response){
   headers.set("Access-Control-Max-Age","86400");
   headers.append("Vary","Origin");
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+export class CallRoom {
+  constructor(state,env){this.state=state;this.env=env}
+  async fetch(request){
+    if(request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return new Response("WebSocket required",{status:426});
+    const uid=request.headers.get("X-FROSS-UID")||"";
+    if(!uid)return new Response("Unauthorized",{status:401});
+    const sockets=this.state.getWebSockets();
+    if(sockets.some(socket=>socket.deserializeAttachment()?.uid===uid))return new Response("Already connected",{status:409});
+    if(sockets.length>=2)return new Response("Call is full",{status:409});
+    const pair=new WebSocketPair(),client=pair[0],server=pair[1];
+    server.serializeAttachment({uid,joinedAt:Date.now()});
+    this.state.acceptWebSocket(server);
+    for(const socket of sockets){try{socket.send(JSON.stringify({type:"peer-joined"}))}catch{}}
+    return new Response(null,{status:101,webSocket:client});
+  }
+  webSocketMessage(sender,message){
+    if(typeof message==="string"){
+      if(message==="ping"){try{sender.send("pong")}catch{}}
+      return;
+    }
+    const size=message?.byteLength??message?.length??0;
+    if(!size||size>16384)return;
+    for(const socket of this.state.getWebSockets()){
+      if(socket===sender)continue;
+      try{socket.send(message)}catch{}
+    }
+  }
+  webSocketClose(socket,code,reason){
+    for(const other of this.state.getWebSockets()){
+      if(other===socket)continue;
+      try{other.send(JSON.stringify({type:"peer-left"}))}catch{}
+    }
+  }
+  webSocketError(socket,error){console.warn("FROSS live call WebSocket error:",error?.message||error)}
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
