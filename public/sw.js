@@ -1,4 +1,4 @@
-const CACHE="fross-shell-v46";
+const CACHE="fross-shell-v47";
 const SHELL=["/","/index.html","/firebase-app.js","/chat-features.js","/voice-calls.js","/space-ui.css","/manifest.webmanifest","/fross-icon.webp","/fross-mascot.webp"];
 self.addEventListener("install",event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
@@ -19,6 +19,7 @@ function cacheResponse(request,response,event){
 self.addEventListener("fetch",event=>{
  const request=event.request,url=new URL(request.url);
  if(request.method!=="GET"||url.origin!==self.location.origin)return;
+ if(url.pathname.startsWith("/__/auth/")||url.pathname.startsWith("/auth-google/")||url.pathname.startsWith("/v1/")||url.pathname.startsWith("/google.firestore.v1.Firestore/"))return;
  if(request.mode==="navigate"){
   event.respondWith(fetch(request).then(response=>{
    cacheResponse("/index.html",response,event);return response;
