@@ -234,7 +234,7 @@ service cloud.firestore {
                 ||
                 (!(request.resource.data.attachment.external == true)
                   && request.resource.data.attachment.path.matches("chatFiles/" + chatId + "/" + request.auth.uid + "/.*")
-                  && request.resource.data.attachment.size <= 80 * 1024 * 1024)
+                  && request.resource.data.attachment.size <= 20 * 1024 * 1024)
               )));
         allow update: if canReadChat(chatId) && (
           (resource.data.senderUid == request.auth.uid
