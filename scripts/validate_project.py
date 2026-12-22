@@ -104,7 +104,7 @@ checks = {
     "phone verification uses Telegram bot codes only": "/api/phone/start" in js and "/api/phone/confirm" in js and "phoneViaTelegram" in js and "phoneViaMax" not in js and "phoneSend" not in js and "RecaptchaVerifier" not in js and "linkWithPhoneNumber" not in js,
     "voice calling has Firestore signaling": (root / "public/voice-calls.js").exists() and "callerCandidates" in (root / "public/voice-calls.js").read_text(encoding="utf-8"),
     "voice call signaling is limited to chat members": "match /calls/{callId}" in rules and "participantUids" in rules,
-    "TURN-free live audio Durable Object is configured": "name = \\"CALL_ROOMS\"" in (root / "wrangler.toml").read_text(encoding="utf-8") and "new_sqlite_classes = [\\"CallRoom\\"]" in (root / "wrangler.toml").read_text(encoding="utf-8"),
+    "TURN-free live audio Durable Object is configured": 'name = "CALL_ROOMS"' in (root / "wrangler.toml").read_text(encoding="utf-8") and 'new_sqlite_classes = ["CallRoom"]' in (root / "wrangler.toml").read_text(encoding="utf-8"),
     "chat file upload supports 80 MB in client and Worker": "80*1024*1024" in worker and "uploadFile.size>80*1024*1024" in js,
     "global account reset is admin and opt-in protected": "decoded.frossAdmin !== true" in (root / "functions/index.js").read_text(encoding="utf-8") and 'ENABLE_DANGEROUS_TEST_RESET !== "true"' in (root / "functions/index.js").read_text(encoding="utf-8"),
     "Telegram phone UI, copyable profile and call identity controls exist": 'id="phoneViaTelegram"' in js and 'id="phoneViaMax"' not in js and 'id="profile-card-copy-username"' in js and 'id="profile-card-copy-phone"' in js and 'id="call-code"' in html and 'id="attach-link"' not in html,
