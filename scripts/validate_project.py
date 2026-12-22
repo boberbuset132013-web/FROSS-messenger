@@ -32,6 +32,7 @@ checks = {
     "Firebase proxies preserve Origin and Firestore streaming headers": 'for(const name of ["host","content-length","connection"' in worker and '"origin"' not in worker.split("async function proxyFirebaseAuth(request,url)")[1].split("async function proxyFirebaseFirestore")[0].split("async function api")[0] and "x-goog-api-key" in worker,
     "Firestore proxy routing is separated from Firebase Auth routing": "const authEndpoint=isFirebaseAuthEndpoint(url.pathname)" in worker and "const firestoreEndpoint=isFirebaseFirestoreEndpoint(url.pathname)" in worker,
     "Firestore proxy allows required WebChannel headers": "x-goog-api-client" in worker and "x-goog-request-params" in worker,
+    "Firestore proxy forwards WebChannel handshake response headers": "new Headers(upstream.headers)" in worker and "X-HTTP-Session-Id" in worker and "X-HTTP-Initial-Response" in worker and "X-FROSS-Firestore-Upstream-Status" in worker,
     "Google sign-in prefers popup on mobile and desktop": "const result = await signInWithPopup(auth,provider);" in js and "if(mobile){await signInWithRedirect(auth,provider);return;}" not in js,
     "text messages use the independent message writer": "await publishChatMessage(cur,message,text);" in js,
     "attachment messages use the independent message writer": "await publishChatMessage(chatId,message,summary);" in js,
