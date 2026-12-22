@@ -21,8 +21,6 @@ function stopLiveAudio(call){
   if(call.audioProcessor){call.audioProcessor.onaudioprocess=null;try{call.audioProcessor.disconnect()}catch{}}
   if(call.audioSource)try{call.audioSource.disconnect()}catch{}
   if(call.remoteGain)try{call.remoteGain.disconnect()}catch{}
-  if(call.audioContext&&call.audioContext.state!=="closed")void call.audioContext.close().catch(()=>{});
-  if(callAudioContext===call.audioContext)callAudioContext=null;
   call.audioProcessor=call.audioSource=call.remoteGain=call.audioContext=null;
   call.nextPlaybackAt=0;
 }
