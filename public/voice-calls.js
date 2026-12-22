@@ -63,7 +63,7 @@ async function startLiveAudio(call){
     const token=await user.getIdToken(),apiOrigin=window.FROSS?.apiOrigin||window.location.origin;
     const endpoint=new URL(apiOrigin);endpoint.protocol=endpoint.protocol==="https:"?"wss:":"ws:";
     endpoint.pathname="/api/calls/live/"+encodeURIComponent(call.id);endpoint.search="";
-    const socket=new WebSocket(endpoint.toString(),[]);
+    const socket=new WebSocket(endpoint.toString(),["fross","fross-auth."+token]);
     socket.binaryType="arraybuffer";call.liveSocket=socket;
     socket.onopen=()=>{
       if(activeCall!==call){socket.close();return}
