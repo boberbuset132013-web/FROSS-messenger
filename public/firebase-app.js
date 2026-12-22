@@ -14,7 +14,7 @@ import {
 
 const firebaseConfig = {
   apiKey: "AIzaSyBflnOcg4btfTRLgFWV1HT47j0fcnC15d4",
-  authDomain: "fross-ca5d6.firebaseapp.com",
+  authDomain: "fross-messenger.boberbuset132013.workers.dev",
   projectId: "fross-ca5d6",
   messagingSenderId: "200886619645",
   appId: "1:200886619645:web:0f1bc9b750eedf22a05d94"
@@ -35,7 +35,7 @@ try {
 const db = initializeFirestore(app,{
   host: new URL(FROSS_API_ORIGIN || window.location.origin).host,
   ssl: true,
-  experimentalAutoDetectLongPolling: true
+  experimentalForceLongPolling: true
 });
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
