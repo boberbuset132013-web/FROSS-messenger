@@ -1814,7 +1814,7 @@ if(attachmentButton&&attachmentInput){
     for(const file of files) {
       let uploadFile=file;
       try{uploadFile=await optimizeChatImage(file);if(uploadFile.type?.startsWith("video/"))uploadFile=await optimizeChatVideo(uploadFile)}catch(error){console.warn("FROSS attachment optimization skipped:",error?.message||error)}
-      if(uploadFile.size>=20*1024*1024){alert("Файл «"+file.name+"» больше лимита 20 МБ.");continue}
+      if(uploadFile.size>80*1024*1024){alert("Файл «"+file.name+"» больше лимита 80 МБ.");continue}
       const chatId=cur;
       if(!chatId){alert("Сначала выберите личный чат или группу.");continue}
       const progress=createUploadProgress($("msgs"),file.name);$("msgs").scrollTop=$("msgs").scrollHeight;
