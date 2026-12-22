@@ -7,7 +7,7 @@ import {
   sendEmailVerification
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection,
+  initializeFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection,
   query, where, orderBy, limit, limitToLast, startAt, endAt, getDocs,
   onSnapshot, runTransaction, writeBatch, serverTimestamp, arrayRemove, arrayUnion
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
@@ -30,7 +30,13 @@ try {
   auth.config.tokenApiHost = authProxy.host;
   auth.config.apiScheme = authProxy.protocol.replace(":","");
 } catch (error) { console.warn("FROSS Firebase Auth proxy could not be configured:",error); }
-const db = getFirestore(app);
+// Keep Firestore traffic on the same-origin Worker too. Adaptive long-polling
+// helps on restrictive networks and middleboxes that break WebChannel.
+const db = initializeFirestore(app,{
+  host: new URL(FROSS_API_ORIGIN || window.location.origin).host,
+  ssl: true,
+  experimentalAutoDetectLongPolling: true
+});
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const DEF = {allowForwarding:true,allowProfileFromForward:true,theme:"dark",accent:"#b45cff",fs:15,shape:"round",density:"normal",font:"system",enter:true,h24:true,wall:"dots",avatars:true,bgColor:"#080611",panelColor:"#110b1d",textColor:"#f7f0ff",incomingColor:"#21152f",outgoingColor:"#8429c8",profileColor:"#b45cff",notifyDesktop:true,notifySound:true,readReceipts:true,showOnline:true,autoDownload:false,compressImages:true,autoPlayMedia:false,reduceMotion:false};
