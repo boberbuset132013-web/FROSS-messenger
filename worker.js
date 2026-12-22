@@ -419,6 +419,28 @@ async function proxyFirebaseAuth(request,url){
   const retryAfter=upstream.headers.get("retry-after");if(retryAfter)responseHeaders.set("Retry-After",retryAfter);
   return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
 }
+function isFirebaseFirestoreEndpoint(path){
+  return path.startsWith("/google.firestore.v1.Firestore/")
+    || /^\\/v1\\/projects\\/fross-ca5d6\\/databases\\/\\(default\\)\\/documents(?:\\/|:)/.test(path);
+}
+async function proxyFirebaseFirestore(request,url){
+  if(!["GET","POST"].includes(request.method))return json({error:"Firestore method is not allowed."},405);
+  if(!isFirebaseFirestoreEndpoint(url.pathname))return json({error:"Firestore endpoint is not allowed."},404);
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(declared>8*1024*1024)return json({error:"Firestore request is too large."},413);
+  const headers=new Headers(request.headers);
+  for(const name of ["host","origin","content-length","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  const body=request.method==="GET"?undefined:await request.arrayBuffer();
+  if(body&&body.byteLength>8*1024*1024)return json({error:"Firestore request is too large."},413);
+  const target="https://firestore.googleapis.com"+url.pathname+url.search;
+  const upstream=await fetch(new Request(target,{method:request.method,headers,body,redirect:"manual"}));
+  const responseHeaders=new Headers();
+  for(const name of ["content-type","content-encoding","content-range","retry-after"]) {
+    const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
+  }
+  responseHeaders.set("Cache-Control","no-store");
+  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
+}
 async function api(request,env,url){
   if(request.method==="POST"&&url.pathname==="/api/system/inbox")return await getSystemInbox(request,env);
   if(request.method==="POST"&&url.pathname==="/api/system/read")return await markSystemInboxRead(request,env);
@@ -436,13 +458,14 @@ async function api(request,env,url){
 }
 function corsResponse(request,response){
   const origin=request.headers.get("Origin")||"";
-  const allowed=origin==="https://fross-messenger.boberbuset132013.workers.dev"||origin.endsWith(".workers.dev")||origin==="https://localhost"||origin==="capacitor://localhost";
+  const requestOrigin=new URL(request.url).origin;
+  const allowed=origin===requestOrigin||origin.endsWith(".workers.dev")||origin==="https://localhost"||origin==="capacitor://localhost";
   if(!allowed)return response;
   const headers=new Headers(response.headers);
   headers.set("Access-Control-Allow-Origin",origin);
   headers.set("Access-Control-Allow-Methods","GET, POST, OPTIONS");
   const requested=(request.headers.get("Access-Control-Request-Headers")||"").split(",").map(value=>value.trim().toLowerCase()).filter(Boolean);
-  const allowedHeaders=new Set(["authorization","content-type","x-firebase-locale","x-firebase-gmpid","x-firebase-client","x-firebase-client-log-type","x-client-version"]);
+  const allowedHeaders=new Set(["authorization","content-type","x-firebase-locale","x-firebase-gmpid","x-firebase-client","x-firebase-client-log-type","x-client-version","x-goog-api-client","x-goog-request-params","x-user-agent","x-http-session-id"]);
   headers.set("Access-Control-Allow-Headers",requested.length?requested.filter(value=>allowedHeaders.has(value)).join(", "):"Authorization, Content-Type, X-Firebase-Locale, X-Firebase-GMPID, X-Firebase-Client");
   headers.set("Access-Control-Max-Age","86400");
   headers.append("Vary","Origin");
@@ -487,11 +510,15 @@ export class CallRoom {
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
-  if(url.pathname.startsWith("/v1/")&&request.method==="OPTIONS")
+  if((url.pathname.startsWith("/v1/")||url.pathname.startsWith("/google.firestore.v1.Firestore/"))&&request.method==="OPTIONS")
     return corsResponse(request,new Response(null,{status:204}));
   if(url.pathname.startsWith("/v1/")){try{return corsResponse(request,await proxyFirebaseAuth(request,url))}catch(error){
     console.error("FROSS Firebase Auth proxy failed:",error?.message||error);
     return corsResponse(request,json({error:"Firebase Authentication temporarily unavailable through FROSS.",detail:String(error?.message||"upstream error").slice(0,220)},502));
+  }}
+  if(url.pathname.startsWith("/google.firestore.v1.Firestore/")||isFirebaseFirestoreEndpoint(url.pathname)){try{return corsResponse(request,await proxyFirebaseFirestore(request,url))}catch(error){
+    console.error("FROSS Firestore proxy failed:",error?.message||error);
+    return corsResponse(request,json({error:"Firestore temporarily unavailable through FROSS.",detail:String(error?.message||"upstream error").slice(0,220)},502));
   }}
   if(url.pathname.startsWith("/api/")&&request.method==="OPTIONS")
     return corsResponse(request,new Response(null,{status:204}));
