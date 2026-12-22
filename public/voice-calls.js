@@ -11,26 +11,6 @@ const app = getApp();
 const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = id => document.getElementById(id);
-const FALLBACK_ICE_SERVERS = [
-  {urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},
-  {urls:["stun:stun.cloudflare.com:3478"]}
-];
-let iceServersCache=null,iceServersCacheAt=0,iceTurnConfigured=null,iceTurnError="";
-async function loadIceServers(){
-  if(iceServersCache&&Date.now()-iceServersCacheAt<6*60*60*1000)return iceServersCache;
-  try{
-    const user=auth.currentUser;if(!user)return FALLBACK_ICE_SERVERS;
-    const token=await user.getIdToken();
-    const apiOrigin=window.FROSS?.apiOrigin||"";
-    const response=await fetch(apiOrigin+"/api/calls/ice",{headers:{Authorization:"Bearer "+token}});
-    if(!response.ok)throw new Error("ICE config HTTP "+response.status);
-    const result=await response.json();
-    iceTurnConfigured=result.turnConfigured===true;iceTurnError=String(result.turnError||"");
-    if(Array.isArray(result.iceServers)&&result.iceServers.length){iceServersCache=result.iceServers;iceServersCacheAt=Date.now();}
-  }catch(error){console.warn("FROSS TURN config unavailable; using STUN fallback:",error?.message||error)}
-  return iceServersCache||FALLBACK_ICE_SERVERS;
-}
-
 let signedInUser = null;
 
 const LIVE_AUDIO_RATE=16000;
@@ -110,7 +90,7 @@ let activeCall = null;
 let incomingStop = null;
 let audioElement = null;
 const seenIncoming = new Set();
-let screenStream=null,renegotiationSeen=0;
+const remoteScreen=null;
 const micSelect=$("mic-device"),outputSelect=$("audio-device"),remoteScreen=$("remote-screen");
 async function refreshCallDevices(){
   if(!navigator.mediaDevices?.enumerateDevices)return;
@@ -147,22 +127,6 @@ async function toggleMicrophone(){
   const track=activeCall?.stream?.getAudioTracks()[0];if(!track)return;
   track.enabled=!track.enabled;$("call-status").textContent=track.enabled?"Микрофон включён.":"Микрофон выключен.";
   const b=[...$("call-actions").querySelectorAll("button")].find(x=>x.dataset.action==="mute");if(b){b.setAttribute("aria-pressed",String(!track.enabled));b.setAttribute("aria-label",track.enabled?"Выключить микрофон":"Включить микрофон")}
-}
-async function negotiateScreenShare(){
-  const call=activeCall;if(!call?.peer)return;
-  const offer=await call.peer.createOffer();await call.peer.setLocalDescription(offer);
-  const nonce=Date.now();call.pendingRenegotiation=nonce;
-  await updateDoc(call.ref,{renegotiateOffer:{type:offer.type,sdp:offer.sdp,from:signedInUser.uid,nonce}});
-}
-async function startScreenShare(){
-  if(!activeCall?.peer)return;
-  try{
-    screenStream=await navigator.mediaDevices.getDisplayMedia({video:{width:{ideal:854},height:{ideal:480},frameRate:{ideal:30,min:15}},audio:false});
-    const track=screenStream.getVideoTracks()[0],sender=activeCall.peer.getSenders().find(s=>s.track?.kind==="video");
-    if(sender)await sender.replaceTrack(track);else activeCall.peer.addTrack(track,screenStream);
-    track.onended=async()=>{try{const v=activeCall?.peer?.getSenders().find(s=>s.track?.kind==="video");if(v)await v.replaceTrack(null);screenStream=null;await negotiateScreenShare()}catch(e){console.warn(e)}};
-    await negotiateScreenShare();$("call-status").textContent="Демонстрация экрана включена (цель: 480p / 30 FPS).";
-  }catch(e){$("call-status").textContent="Не удалось начать демонстрацию: "+e.message}
 }
 if(micSelect)micSelect.onchange=()=>changeMicrophone(micSelect.value);
 if(outputSelect)outputSelect.onchange=()=>changeAudioOutput(outputSelect.value);
@@ -310,172 +274,6 @@ async function finishCall(status = "ended") {
     console.warn("Could not update call state:", e);
   }
   stopMedia();
-}
-function attachAudio(peer) {
-  peer.ontrack=event=>{
-    if(event.track.kind==="video"){
-      if(remoteScreen){
-        const stream=event.streams?.[0]||new MediaStream([event.track]);
-        remoteScreen.srcObject=stream;remoteScreen.style.display="block";
-        remoteScreen.play().catch(()=>{$("call-status").textContent="Нажмите на экран, чтобы разрешить воспроизведение."});
-      }
-      return;
-    }
-    const stream=event.streams?.[0]||new MediaStream([event.track]);
-    if(!audioElement){
-      audioElement=document.createElement("audio");
-      audioElement.autoplay=true;audioElement.playsInline=true;audioElement.muted=false;audioElement.volume=1;
-      audioElement.setAttribute("autoplay","");audioElement.setAttribute("playsinline","");
-      audioElement.setAttribute("aria-label","Голос собеседника");audioElement.style.display="none";
-      document.body.append(audioElement);
-    }
-    audioElement.muted=false;audioElement.volume=1;audioElement.srcObject=stream;
-    if(outputSelect?.value)changeAudioOutput(outputSelect.value);
-    if(remoteScreen)remoteScreen.style.display="none";
-    const playRemote=()=>{
-      if(!audioElement||audioElement.srcObject!==stream)return;
-      audioElement.play().then(()=>{
-        if(activeCall&&$("call-status")?.textContent.includes("Ожидаем аудио"))$("call-status").textContent="Аудиосвязь подключена.";
-      }).catch(error=>{
-        console.warn("FROSS remote audio autoplay blocked:",error?.message||error);
-        $("call-status").textContent="Браузер заблокировал звук. Нажмите «Включить звук».";
-      });
-    };
-    event.track.enabled=true;event.track.onunmute=playRemote;
-    event.track.onmute=()=>{if(activeCall)$("call-status").textContent="Аудиопоток временно приостановлен…"};
-    playRemote();
-  };
-}
-async function addRemoteCandidate(call,candidate){
-  if(!call?.peer||!candidate)return;
-  if(!call.peer.remoteDescription){
-    call.pendingRemoteCandidates ||= [];
-    call.pendingRemoteCandidates.push(candidate);
-    return;
-  }
-  try{
-    await call.peer.addIceCandidate(new RTCIceCandidate(candidate));
-  }catch(error){
-    console.warn("ICE candidate rejected:",error?.message||error);
-    if(error?.name==="InvalidStateError"){
-      call.pendingRemoteCandidates ||= [];
-      call.pendingRemoteCandidates.push(candidate);
-    }
-  }
-}
-async function flushRemoteCandidates(call){
-  if(!call?.peer?.remoteDescription)return;
-  while(call.pendingRemoteCandidates?.length){
-    const pending=call.pendingRemoteCandidates.splice(0);
-    for(const candidate of pending){
-      try{await call.peer.addIceCandidate(new RTCIceCandidate(candidate))}
-      catch(error){
-        console.warn("Queued ICE candidate rejected:",error?.message||error);
-        if(error?.name==="InvalidStateError"){call.pendingRemoteCandidates.unshift(candidate);return}
-      }
-    }
-    if(call.pendingRemoteCandidates?.length&&call.peer.signalingState==="closed")break;
-  }
-}
-function watchRemoteCandidates(callId, remoteSet) {
-  const call=activeCall;
-  if(!call||call.id!==callId)return;
-  call.pendingRemoteCandidates ||= [];
-  call.candidateStop=onSnapshot(collection(db,"calls",callId,remoteSet),snapshot=>{
-    snapshot.docChanges().forEach(change=>{
-      if(change.type!=="added")return;
-      const candidate=change.doc.data()?.candidate;
-      if(candidate)addRemoteCandidate(call,candidate);
-    });
-  },error=>{
-    if(activeCall?.id===callId)$("call-status").textContent="Ошибка ICE-сигнализации: "+error.message;
-    console.warn("FROSS candidate listener failed:",error);
-  });
-}
-function watchCallDocument(callId) {
-  const call=activeCall;if(!call)return;
-  call.docStop=onSnapshot(doc(db,"calls",callId),snapshot=>{
-    if(!snapshot.exists()||activeCall!==call)return;
-    const data=snapshot.data();
-    if(data.status==="declined"){
-      playCallEndTone(callId);stopRingbackTone();$("call-status").textContent="Собеседник отклонил звонок.";
-      setTimeout(()=>{if(activeCall===call)stopMedia()},1200);return;
-    }
-    if(data.status==="ended"){
-      playCallEndTone(callId);stopRingbackTone();$("call-status").textContent="Звонок завершён.";
-      setTimeout(()=>{if(activeCall===call)stopMedia()},700);return;
-    }
-    if(call.role==="caller"&&data.status==="accepted"&&!call.liveSocket&&!call.liveStarting){
-      stopRingbackTone();$("call-status").textContent="Собеседник ответил. Подключаем голосовой канал…";void startLiveAudio(call);
-    }
-  },error=>{$("call-status").textContent="Связь с сервером потеряна: "+error.message});
-}
-async function getMicrophone() {
-  if (!window.isSecureContext) {
-    throw new Error("Для звонка откройте FROSS по защищённому адресу HTTPS.");
-  }
-  const mediaDevices=navigator.mediaDevices;
-  if (!mediaDevices?.getUserMedia) {
-    throw new Error("Этот браузер не предоставляет доступ к микрофону. Обновите Chrome и откройте FROSS непосредственно в браузере.");
-  }
-  try {
-    return await mediaDevices.getUserMedia({
-      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
-      video:false
-    });
-  } catch (error) {
-    // Some Android devices or Chrome builds reject optional audio constraints.
-    if (["OverconstrainedError","ConstraintNotSatisfiedError","NotFoundError"].includes(error?.name)) {
-      try { return await mediaDevices.getUserMedia({audio:true,video:false}); }
-      catch (fallbackError) { throw fallbackError; }
-    }
-    throw error;
-  }
-}
-async function createPeer(callId, role, stream) {
-  const peer = new RTCPeerConnection({iceServers:await loadIceServers()});
-  const localSet = role === "caller" ? "callerCandidates" : "calleeCandidates";
-  peer.onicecandidate = async event => {
-    if (!event.candidate || !activeCall || activeCall.id !== callId) return;
-    try {
-      await addDoc(collection(db,"calls",callId,localSet),{
-        uid:signedInUser.uid,
-        candidate:event.candidate.toJSON(),
-        createdAt:serverTimestamp()
-      });
-    } catch (e) {
-      if(activeCall?.id===callId)$("call-status").textContent="Не удалось отправить данные соединения: "+(e.message||"ошибка Firebase");
-      console.warn("Could not send ICE candidate:",e);
-    }
-  };
-  peer.onicecandidateerror=event=>{
-    if(!activeCall||activeCall.id!==callId)return;
-    const details=event.errorText||("код "+event.errorCode);
-    $("call-status").textContent="Ошибка сетевого ICE-сервера: "+details;
-    console.warn("FROSS ICE candidate error:",event.errorCode,event.errorText,event.url);
-  };
-  peer.oniceconnectionstatechange=()=>{
-    if(!activeCall||activeCall.id!==callId)return;
-    if(peer.iceConnectionState==="checking")$("call-status").textContent="Проверяем аудиосоединение…";
-    else if(peer.iceConnectionState==="connected")$("call-status").textContent="Аудиосоединение установлено.";
-    else if(peer.iceConnectionState==="failed")$("call-status").textContent="Не удалось установить аудиосвязь. Для этой сети может потребоваться TURN.";
-    else if(peer.iceConnectionState==="disconnected")$("call-status").textContent="Сеть прервала аудиосвязь. Пробуем восстановить…";
-  };
-  peer.onconnectionstatechange = () => {
-    if (!activeCall || activeCall.id !== callId) return;
-    if (peer.connectionState === "connected") {
-      $("call-status").textContent = "Соединение установлено. Говорите!";
-    } else if (peer.connectionState === "failed") {
-      $("call-status").textContent = iceTurnConfigured===false
-        ? "Не удалось соединиться: TURN-сервер не настроен. Для мобильных и некоторых Wi-Fi сетей нужны TURN-реквизиты."
-        : "Не удалось установить аудиосвязь. Проверь интернет и настройки TURN-сервера.";
-    } else if (peer.connectionState === "disconnected") {
-      $("call-status").textContent = "Связь прервалась. Пытаемся восстановить…";
-    }
-  };
-  for (const track of stream.getTracks()) peer.addTrack(track,stream);
-  attachAudio(peer);
-  return peer;
 }
 async function generateCallIdentity(){
   for(let attempt=0;attempt<12;attempt++){
