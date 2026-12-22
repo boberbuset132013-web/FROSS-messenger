@@ -425,7 +425,7 @@ async function proxyFirebaseAuthHelper(request,url){
     const policy=outHeaders.get("content-security-policy");
     if(policy){
       const directives=policy.split(";").map(value=>value.trim()).filter(Boolean);
-      const directiveName=value=>(value.split(/\\s+/,1)[0]||"").toLowerCase();
+      const directiveName=value=>(value.trim().split(" ")[0]||"").toLowerCase();
       let scriptDirective=directives.findIndex(value=>directiveName(value)==="script-src");
       if(scriptDirective<0)scriptDirective=directives.findIndex(value=>directiveName(value)==="script-src-elem");
       if(scriptDirective>=0){
