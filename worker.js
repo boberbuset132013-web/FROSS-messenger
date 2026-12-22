@@ -85,7 +85,7 @@ async function presignedGet(env,key,expires=600){
 }
 async function upload(request,env,url){
   const identity=await verifyFirebaseToken(request),scope=url.searchParams.get("scope")||"",type=(request.headers.get("Content-Type")||"application/octet-stream").trim();
-  const max=scope==="avatar"?5*1024*1024:80*1024*1024,declared=Number(request.headers.get("Content-Length")||0);
+  const max=scope==="avatar"?5*1024*1024:20*1024*1024,declared=Number(request.headers.get("Content-Length")||0);
   if(declared>max)return json({error:"Файл слишком большой."},413);
   if(type.length>120)return json({error:"Слишком длинный тип файла."},400);
   const body=new Uint8Array(await request.arrayBuffer());if(!body.length)return json({error:"Файл пустой."},400);if(body.length>max)return json({error:"Файл превышает допустимый размер."},413);
