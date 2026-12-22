@@ -144,8 +144,8 @@ function toggleRemoteAudio(){
 }
 async function toggleMicrophone(){
   const track=activeCall?.stream?.getAudioTracks()[0];if(!track)return;
-  track.enabled=!track.enabled;$("call-status").textContent=track.enabled?"Микрофон включён.":"Микрофон выключен.";
-  const b=[...$("call-actions").querySelectorAll("button")].find(x=>x.dataset.action==="mute");if(b){b.setAttribute("aria-pressed",String(!track.enabled));b.setAttribute("aria-label",track.enabled?"Выключить микрофон":"Включить микрофон")}
+  track.enabled=!track.enabled;activeCall.localMuted=!track.enabled;$("call-status").textContent=track.enabled?"Микрофон включён.":"Микрофон выключен.";
+  const b=[...$("call-actions").querySelectorAll("button")].find(x=>x.dataset.action==="mute");if(b){const label=track.enabled?"Выключить микрофон":"Включить микрофон";b.setAttribute("aria-pressed",String(!track.enabled));b.setAttribute("aria-label",label);b.title=label;const span=b.querySelector(".call-action-label");if(span)span.textContent=label}
 }
 if(micSelect)micSelect.onchange=()=>changeMicrophone(micSelect.value);
 if(outputSelect)outputSelect.onchange=()=>changeAudioOutput(outputSelect.value);
@@ -244,11 +244,11 @@ function showCall(title, status, avatarText, actions, profile, callInfo) {
   else{avatarElement.style.backgroundImage="none";avatarElement.style.background="#6f3296";avatarElement.textContent=avatarText||"☎"}
   $("call-actions").replaceChildren();
   const callControls=[];
-  if(activeCall?.peer){
-    callControls.push({label:!audioElement||audioElement.paused||audioElement.muted?"Включить звук":"Выключить звук",onClick:toggleRemoteAudio});
-    callControls.push({label:"Выключить микрофон",onClick:toggleMicrophone});
+  if(activeCall?.stream){
+    callControls.push({label:activeCall.remoteMuted?"Включить звук":"Выключить звук",onClick:toggleRemoteAudio});
+    callControls.push({label:activeCall.localMuted?"Включить микрофон":"Выключить микрофон",onClick:toggleMicrophone});
   }
-  const visibleActions=activeCall?.peer?[...callControls,...(actions||[])]:[...(actions||[])];
+  const visibleActions=activeCall?.stream?[...callControls,...(actions||[])]:[...(actions||[])];
   for(const action of visibleActions){
     const button=document.createElement("button");
     const label=String(action.label||"Действие");
