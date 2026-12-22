@@ -32,6 +32,80 @@ async function loadIceServers(){
 }
 
 let signedInUser = null;
+
+const LIVE_AUDIO_RATE=16000;
+function stopLiveAudio(call){
+  if(!call)return;
+  try{call.liveSocket?.close(1000,"call ended")}catch{}
+  call.liveSocket=null;
+  if(call.audioProcessor){call.audioProcessor.onaudioprocess=null;try{call.audioProcessor.disconnect()}catch{}}
+  if(call.audioSource)try{call.audioSource.disconnect()}catch{}
+  if(call.remoteGain)try{call.remoteGain.disconnect()}catch{}
+  if(call.audioContext&&call.audioContext.state!=="closed")void call.audioContext.close().catch(()=>{});
+  call.audioProcessor=call.audioSource=call.remoteGain=call.audioContext=null;
+  call.nextPlaybackAt=0;
+}
+function resampleTo16k(input,inputRate){
+  const ratio=inputRate/LIVE_AUDIO_RATE,count=Math.max(1,Math.floor(input.length/ratio)),output=new Int16Array(count);
+  for(let i=0;i<count;i++){
+    const from=Math.floor(i*ratio),to=Math.min(input.length,Math.max(from+1,Math.floor((i+1)*ratio)));
+    let sum=0;for(let j=from;j<to;j++)sum+=input[j];
+    const sample=Math.max(-1,Math.min(1,sum/(to-from)));
+    output[i]=sample<0?sample*32768:sample*32767;
+  }
+  return output;
+}
+async function startLiveAudio(call){
+  if(!call||activeCall!==call||call.liveSocket||call.liveStarting)return;
+  call.liveStarting=true;
+  try{
+    const user=auth.currentUser;if(!user)throw new Error("Сессия входа закончилась.");
+    const token=await user.getIdToken(),apiOrigin=window.FROSS?.apiOrigin||window.location.origin;
+    const endpoint=new URL(apiOrigin);endpoint.protocol=endpoint.protocol==="https:"?"wss:":"ws:";
+    endpoint.pathname="/api/calls/live/"+encodeURIComponent(call.id);endpoint.search="";
+    const socket=new WebSocket(endpoint.toString(),[]);
+    socket.binaryType="arraybuffer";call.liveSocket=socket;
+    socket.onopen=()=>{
+      if(activeCall!==call){socket.close();return}
+      try{
+        const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+        if(!AudioContextClass)throw new Error("Браузер не поддерживает аудиосвязь.");
+        const context=new AudioContextClass(),source=context.createMediaStreamSource(call.stream);
+        const processor=context.createScriptProcessor(4096,1,1),silent=context.createGain();
+        const remoteGain=context.createGain();remoteGain.gain.value=1;remoteGain.connect(context.destination);
+        silent.gain.value=0;source.connect(processor);processor.connect(silent);silent.connect(context.destination);
+        call.audioContext=context;call.audioSource=source;call.audioProcessor=processor;call.remoteGain=remoteGain;call.nextPlaybackAt=context.currentTime+.12;
+        processor.onaudioprocess=event=>{
+          if(activeCall!==call||socket.readyState!==WebSocket.OPEN)return;
+          if(!call.stream.getAudioTracks().some(track=>track.enabled&&track.readyState==="live"))return;
+          const pcm=resampleTo16k(event.inputBuffer.getChannelData(0),context.sampleRate);
+          if(pcm.byteLength<=16384&&socket.bufferedAmount<65536)socket.send(pcm.buffer);
+        };
+        if(context.state!=="running")context.resume().catch(()=>{});
+        $( "call-status").textContent="Подключаем собеседника…";
+      }catch(error){$( "call-status").textContent=error.message||"Не удалось запустить звук."}
+    };
+    socket.onmessage=event=>{
+      if(activeCall!==call)return;
+      if(typeof event.data==="string"){
+        let message={};try{message=JSON.parse(event.data)}catch{}
+        if(message.type==="peer-joined"||message.type==="peer-present")$("call-status").textContent="Голосовая связь подключена. Говорите!";
+        if(message.type==="peer-left")$("call-status").textContent="Собеседник отключился от аудио. Ожидаем повторное подключение…";
+        return;
+      }
+      if(!(event.data instanceof ArrayBuffer)||!call.audioContext||!call.remoteGain)return;
+      const samples=new Int16Array(event.data),context=call.audioContext,buffer=context.createBuffer(1,samples.length,LIVE_AUDIO_RATE),channel=buffer.getChannelData(0);
+      for(let i=0;i<samples.length;i++)channel[i]=samples[i]/32768;
+      const player=context.createBufferSource();player.buffer=buffer;player.connect(call.remoteGain);
+      const start=Math.max(context.currentTime+.08,call.nextPlaybackAt||0);call.nextPlaybackAt=start+buffer.duration;player.start(start);
+      player.onended=()=>player.disconnect();
+    };
+    socket.onerror=()=>{if(activeCall===call)$("call-status").textContent="Ошибка соединения с голосовым сервером."};
+    socket.onclose=event=>{if(activeCall===call){call.liveSocket=null;$("call-status").textContent=event.code===1008?"Нет доступа к голосовому каналу.":"Связь с голосовым сервером прервана."}};
+  }catch(error){
+    if(activeCall===call){call.liveSocket=null;$("call-status").textContent=error.message||"Не удалось подключиться к голосовому серверу."}
+  }finally{call.liveStarting=false}
+}
 let activeCall = null;
 let incomingStop = null;
 let audioElement = null;
@@ -47,36 +121,27 @@ async function refreshCallDevices(){
   }catch(e){console.warn("Device enumeration failed:",e)}
 }
 async function changeMicrophone(deviceId){
-  if(!activeCall?.peer||!deviceId)return;
+  if(!activeCall||!deviceId)return;
   try{
     const next=await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:deviceId}},video:false});
-    const newTrack=next.getAudioTracks()[0],oldTrack=activeCall.stream.getAudioTracks()[0];
-    const sender=activeCall.peer.getSenders().find(s=>s.track?.kind==="audio");
-    if(sender)await sender.replaceTrack(newTrack);else activeCall.peer.addTrack(newTrack,next);
-    if(oldTrack){activeCall.stream.removeTrack(oldTrack);oldTrack.stop()}
-    activeCall.stream.addTrack(newTrack);$("call-status").textContent="Микрофон переключён.";
+    const call=activeCall,oldTracks=call.stream.getAudioTracks();
+    stopLiveAudio(call);oldTracks.forEach(track=>{call.stream.removeTrack(track);track.stop()});
+    next.getAudioTracks().forEach(track=>call.stream.addTrack(track));
+    if(call.liveSocket===null)await startLiveAudio(call);
+    $("call-status").textContent="Микрофон переключён.";
   }catch(e){$("call-status").textContent="Не удалось переключить микрофон: "+e.message}
 }
 async function changeAudioOutput(deviceId){
-  if(!audioElement||!deviceId)return;
-  if(typeof audioElement.setSinkId!=="function"){$("call-status").textContent="Браузер не поддерживает выбор устройства вывода.";return}
-  try{await audioElement.setSinkId(deviceId)}catch(e){$("call-status").textContent="Не удалось выбрать устройство вывода: "+e.message}
+  const context=activeCall?.audioContext;if(!context||!deviceId)return;
+  if(typeof context.setSinkId!=="function"){$("call-status").textContent="Браузер не поддерживает выбор устройства вывода.";return}
+  try{await context.setSinkId(deviceId)}catch(e){$("call-status").textContent="Не удалось выбрать устройство вывода: "+e.message}
 }
 function toggleRemoteAudio(){
-  if(!audioElement){
-    $("call-status").textContent="Ожидаем аудиопоток собеседника…";
-    return;
-  }
-  if(audioElement.paused){
-    audioElement.muted=false;
-    audioElement.play().then(()=>{$("call-status").textContent="Звук собеседника включён."})
-      .catch(error=>{$("call-status").textContent="Браузер не разрешил воспроизведение: "+(error.message||"нажми ещё раз")});
-    return;
-  }
-  audioElement.muted=!audioElement.muted;
-  $("call-status").textContent=audioElement.muted?"Звук собеседника выключен.":"Звук собеседника включён.";
+  const gain=activeCall?.remoteGain;if(!gain){$("call-status").textContent="Ожидаем аудиосоединение…";return}
+  gain.gain.value=gain.gain.value>0?0:1;
+  const muted=gain.gain.value===0;$("call-status").textContent=muted?"Звук собеседника выключен.":"Звук собеседника включён.";
   const b=[...$("call-actions").querySelectorAll("button")].find(x=>x.dataset.action==="output");
-  if(b){b.setAttribute("aria-pressed",String(audioElement.muted));b.setAttribute("aria-label",audioElement.muted?"Включить звук":"Выключить звук")}
+  if(b){b.setAttribute("aria-pressed",String(muted));b.setAttribute("aria-label",muted?"Включить звук":"Выключить звук")}
 }
 async function toggleMicrophone(){
   const track=activeCall?.stream?.getAudioTracks()[0];if(!track)return;
