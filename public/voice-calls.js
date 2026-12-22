@@ -290,25 +290,15 @@ function hideCall() {
 }
 function stopMedia() {
   stopRingbackTone();
-  if (activeCall?.docStop) activeCall.docStop();
-  if (activeCall?.candidateStop) activeCall.candidateStop();
-  if (activeCall?.peer) {
-    activeCall.peer.onicecandidate = null;
-    activeCall.peer.ontrack = null;
-    activeCall.peer.close();
-  }
-  if (activeCall?.stream) activeCall.stream.getTracks().forEach(track => track.stop());
+  const call=activeCall;
+  if(call?.docStop)call.docStop();
+  stopLiveAudio(call);
+  if(call?.stream)call.stream.getTracks().forEach(track=>track.stop());
   if(screenStream){screenStream.getTracks().forEach(track=>track.stop());screenStream=null}
   if(remoteScreen){remoteScreen.pause();remoteScreen.srcObject=null;remoteScreen.style.display="none"}
   if($("call-layer"))delete $("call-layer").dataset.callPhase;
-  if (audioElement) {
-    audioElement.pause();
-    audioElement.srcObject = null;
-    audioElement.remove();
-    audioElement = null;
-  }
-  activeCall = null;
-  hideCall();
+  if(audioElement){audioElement.pause();audioElement.srcObject=null;audioElement.remove();audioElement=null}
+  activeCall=null;hideCall();
 }
 async function finishCall(status = "ended") {
   const call = activeCall;
@@ -403,49 +393,22 @@ function watchRemoteCandidates(callId, remoteSet) {
   });
 }
 function watchCallDocument(callId) {
-  const call = activeCall;
-  call.docStop = onSnapshot(doc(db,"calls",callId),async snapshot => {
-    if (!snapshot.exists() || !activeCall) return;
-    const data = snapshot.data();
-    if(data.renegotiateOffer&&data.renegotiateOffer.from!==signedInUser.uid&&data.renegotiateOffer.nonce!==renegotiationSeen){
-      renegotiationSeen=data.renegotiateOffer.nonce;
-      try{
-        await call.peer.setRemoteDescription(new RTCSessionDescription(data.renegotiateOffer));
-        const answer=await call.peer.createAnswer();await call.peer.setLocalDescription(answer);
-        await updateDoc(call.ref,{renegotiateAnswer:{type:answer.type,sdp:answer.sdp,from:signedInUser.uid,nonce:data.renegotiateOffer.nonce}});
-      }catch(e){$("call-status").textContent="Не удалось согласовать демонстрацию экрана: "+e.message}
+  const call=activeCall;if(!call)return;
+  call.docStop=onSnapshot(doc(db,"calls",callId),snapshot=>{
+    if(!snapshot.exists()||activeCall!==call)return;
+    const data=snapshot.data();
+    if(data.status==="declined"){
+      playCallEndTone(callId);stopRingbackTone();$("call-status").textContent="Собеседник отклонил звонок.";
+      setTimeout(()=>{if(activeCall===call)stopMedia()},1200);return;
     }
-    if(data.renegotiateAnswer&&data.renegotiateAnswer.from!==signedInUser.uid&&call.pendingRenegotiation===data.renegotiateAnswer.nonce){
-      try{await call.peer.setRemoteDescription(new RTCSessionDescription(data.renegotiateAnswer));call.pendingRenegotiation=null}catch(e){console.warn("Renegotiation answer:",e)}
+    if(data.status==="ended"){
+      playCallEndTone(callId);stopRingbackTone();$("call-status").textContent="Звонок завершён.";
+      setTimeout(()=>{if(activeCall===call)stopMedia()},700);return;
     }
-    if (data.status === "declined") {
-      playCallEndTone(callId);
-      stopRingbackTone();
-      $("call-status").textContent = "Собеседник отклонил звонок.";
-      setTimeout(() => { if (activeCall?.id === callId) stopMedia(); },1200);
-      return;
+    if(call.role==="caller"&&data.status==="accepted"&&!call.liveSocket&&!call.liveStarting){
+      stopRingbackTone();$("call-status").textContent="Собеседник ответил. Подключаем голосовой канал…";void startLiveAudio(call);
     }
-    if (data.status === "ended") {
-      playCallEndTone(callId);
-      stopRingbackTone();
-      $("call-status").textContent = "Звонок завершён.";
-      setTimeout(() => { if (activeCall?.id === callId) stopMedia(); },700);
-      return;
-    }
-    if (call.role === "caller" && data.answer && !call.peer.currentRemoteDescription) {
-      stopRingbackTone();
-      try {
-        await call.peer.setRemoteDescription(new RTCSessionDescription(data.answer));
-        await flushRemoteCandidates(call);
-        $("call-status").textContent = "Собеседник ответил. Проверяем аудиосоединение…";
-      } catch (e) {
-        $("call-status").textContent = "Не удалось принять ответ: " + e.message;
-      }
-    }
-    if (data.status === "accepted"&&!data.answer) {stopRingbackTone();$("call-status").textContent = "Собеседник ответил. Устанавливаем аудиосвязь…";}
-  },error => {
-    $("call-status").textContent = "Связь с сервером потеряна: " + error.message;
-  });
+  },error=>{$("call-status").textContent="Связь с сервером потеряна: "+error.message});
 }
 async function getMicrophone() {
   if (!window.isSecureContext) {
@@ -572,23 +535,14 @@ async function startOutgoingCall() {
     const participantUids=[profile.uid,calleeUid];
     await setDoc(callRef,{
       chatId,callId,callCode,callerUid:profile.uid,calleeUid,participantUids,
-      status:"preparing",createdAt:serverTimestamp()
+      status:"ringing",createdAt:serverTimestamp()
     });
-    const peer = await createPeer(callId,"caller",stream);
-    activeCall = {id:callId,callCode,ref:callRef,role:"caller",peer,stream,peerProfile,pendingRemoteCandidates:[]};
-    const offer = await peer.createOffer();
-    await peer.setLocalDescription(offer);
-    await updateDoc(callRef,{
-      offer:{type:offer.type,sdp:offer.sdp},
-      status:"ringing",updatedAt:serverTimestamp()
-    });
+    activeCall={id:callId,callCode,ref:callRef,role:"caller",stream,peerProfile,liveSocket:null,liveStarting:false};
     showCall(callDisplayName(peerProfile),"Вызов… идут гудки",callDisplayName(peerProfile)[0]||"☎",[
       {label:"Завершить",danger:true,onClick:()=>finishCall("ended")}
     ],peerProfile,{id:callId,code:callCode});
     startRingbackTone(false);
     watchCallDocument(callId);
-    watchRemoteCandidates(callId,"calleeCandidates");
-    if(iceTurnConfigured===false)$("call-status").textContent="Вызываем… TURN не подключён. "+(iceTurnError||"Проверь секреты Cloudflare TURN.");
   } catch (e) {
     console.error("Call start failed:",e);
     if (activeCall) stopMedia();
@@ -627,24 +581,15 @@ async function acceptCall(callId, data, caller) {
   try {
     $("call-status").textContent = "Запрашиваем доступ к микрофону…";
     const stream = await getMicrophone();
-    const callRef = doc(db,"calls",callId);
-    const peer = await createPeer(callId,"callee",stream);
-    activeCall = {id:callId,callCode:data.callCode||"",ref:callRef,role:"callee",peer,stream,peerProfile:caller,pendingRemoteCandidates:[]};
-    await peer.setRemoteDescription(new RTCSessionDescription(data.offer));
-    await flushRemoteCandidates(activeCall);
-    const answer = await peer.createAnswer();
-    await peer.setLocalDescription(answer);
-    await updateDoc(callRef,{
-      answer:{type:answer.type,sdp:answer.sdp},
-      status:"accepted",acceptedAt:serverTimestamp(),updatedAt:serverTimestamp()
-    });
+    const callRef=doc(db,"calls",callId);
+    activeCall={id:callId,callCode:data.callCode||"",ref:callRef,role:"callee",stream,peerProfile:caller,liveSocket:null,liveStarting:false};
+    await updateDoc(callRef,{status:"accepted",acceptedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    await startLiveAudio(activeCall);
     showCall(callDisplayName(caller),"Соединяемся…",callDisplayName(caller)[0]||"☎",[
       {label:"Завершить",danger:true,onClick:()=>finishCall("ended")}
     ],caller,{id:data.callId||callId,code:data.callCode||""});
     stopRingbackTone();
     watchCallDocument(callId);
-    watchRemoteCandidates(callId,"callerCandidates");
-    if(iceTurnConfigured===false)$("call-status").textContent="Соединяемся… TURN не подключён. "+(iceTurnError||"Проверь секреты Cloudflare TURN.");
   } catch (e) {
     console.error("Could not answer call:",e);
     try { await updateDoc(doc(db,"calls",callId),{status:"declined",endedAt:serverTimestamp()}); } catch {}
