@@ -418,7 +418,56 @@ async function proxyFirebaseAuthHelper(request,url){
       if(redirect.hostname==="fross-ca5d6.firebaseapp.com"&&(redirect.pathname.startsWith("/__/auth/")||redirect.pathname.startsWith("/__/firebase/")))outHeaders.set("location",url.origin+redirect.pathname+redirect.search+redirect.hash);
     } catch {}
   }
-  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:outHeaders});
+  let responseBody=upstream.body;
+  const contentType=upstream.headers.get("content-type")||"";
+  if(pathname==="/__/auth/iframe"&&contentType.includes("text/html")&&upstream.ok){
+    const shim=`<script>
+(function(){
+  function routeFirebaseProjectConfig(value){
+    try{
+      var url=new URL(typeof value==="string"?value:value.url,location.href);
+      if(url.hostname==="www.googleapis.com"&&url.pathname==="/identitytoolkit/v3/relyingparty/getProjectConfig"){
+        return "/auth-google/identitytoolkit/v3/relyingparty/getProjectConfig"+url.search+url.hash;
+      }
+    }catch(error){}
+    return value;
+  }
+  var originalOpen=XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open=function(method,url){
+    var args=Array.prototype.slice.call(arguments);
+    args[1]=routeFirebaseProjectConfig(url);
+    return originalOpen.apply(this,args);
+  };
+  if(window.fetch){
+    var originalFetch=window.fetch.bind(window);
+    window.fetch=function(input,init){
+      var routed=routeFirebaseProjectConfig(input);
+      if(typeof routed==="string")return originalFetch(routed,init);
+      if(routed===input)return originalFetch(input,init);
+      return originalFetch(new Request(routed,input),init);
+    };
+  }
+})();
+</script>`;
+    responseBody=new HTMLRewriter().on("head",{element(element){element.prepend(shim,{html:true})}}).transform(upstream).body;
+  }
+  return new Response(responseBody,{status:upstream.status,statusText:upstream.statusText,headers:outHeaders});
+}
+async function proxyFirebaseProjectConfig(request,url){
+  if(request.method!=="GET")return new Response("Method not allowed.",{status:405});
+  const keys=url.searchParams.getAll("key");
+  if(keys.length!==1||keys[0]!==FIREBASE_WEB_API_KEY)return json({error:"Invalid Firebase API key."},403);
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(declared>65536)return new Response("Request too large.",{status:413});
+  const headers=new Headers(request.headers);
+  for(const name of ["host","content-length","connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","cf-connecting-ip","cf-ray","x-forwarded-for","x-real-ip"])headers.delete(name);
+  const upstream=await fetch(new Request("https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig"+url.search,{method:"GET",headers,redirect:"manual"}));
+  const responseHeaders=new Headers();
+  for(const name of ["content-type","cache-control","retry-after"]) {
+    const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
+  }
+  responseHeaders.set("Cache-Control","no-store");
+  return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
 }
 function isFirebaseAuthEndpoint(path){
   return path==="/v1/token" || path==="/v1/projects" || /^\/v1\/accounts:[A-Za-z0-9]+$/.test(path) || /^\/v1\/projects\/[A-Za-z0-9_-]+\/accounts$/.test(path);
@@ -535,6 +584,10 @@ export class CallRoom {
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  if(url.pathname==="/auth-google/identitytoolkit/v3/relyingparty/getProjectConfig"){
+    try{return await proxyFirebaseProjectConfig(request,url)}
+    catch(error){console.error("FROSS Firebase project config proxy failed:",error?.message||error);return json({error:"Firebase project configuration temporarily unavailable."},502)}
+  }
   if(url.pathname.startsWith("/__/auth/")||url.pathname==="/__/firebase/init.json"){
     try{return await proxyFirebaseAuthHelper(request,url)}
     catch(error){console.error("FROSS Auth helper proxy failed:",error?.message||error);return new Response("Firebase Auth helper temporarily unavailable.",{status:502})}
