@@ -1770,3 +1770,18 @@ button:disabled{opacity:.58}
   background:var(--audio-incoming,var(--accent))!important;
   color:var(--audio-incoming-text,#fff)!important;
 }
+
+
+/* Auth screen: keep the registration action aligned and clearly tappable */
+#auth .auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+#auth .auth-actions>button{min-width:0;min-height:46px;white-space:normal}
+#auth .google-login{border:1px solid var(--line);background:var(--surface-raised,var(--panel));color:var(--text);font-weight:650}
+#auth .auth-register{display:flex;align-items:center;justify-content:center;gap:9px;flex-wrap:wrap;margin:19px 0 0;padding-top:15px;border-top:1px solid var(--line);color:var(--muted);text-align:center}
+#auth .auth-register-button{flex:0 0 auto;min-height:38px;padding:7px 14px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--accent-readable,var(--accent));font-size:14px;font-weight:700;line-height:1.2;transition:transform .18s ease,background .18s ease,border-color .18s ease}
+#auth .auth-register-button:hover{transform:translateY(-1px);background:color-mix(in srgb,var(--accent) 20%,var(--panel));border-color:var(--accent)}
+#auth .err[role=alert]:not(:empty){margin:10px 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--danger) 35%,transparent);border-radius:12px;background:color-mix(in srgb,var(--danger) 9%,var(--panel));line-height:1.45}
+#auth .card{animation:auth-card-in .42s cubic-bezier(.2,.8,.2,1) both}
+@keyframes auth-card-in{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+#auth .auth-register-button:active,#auth .auth-actions button:active{transform:scale(.97)}
+@media(max-width:380px){#auth .auth-actions{grid-template-columns:1fr}#auth .auth-register{margin-top:14px}}
+@media(prefers-reduced-motion:reduce){#auth .card{animation:none!important}#auth .auth-register-button,#auth .auth-actions button{transition:none!important}}
