@@ -13,7 +13,21 @@ const db = getFirestore(app);
 const $ = id => document.getElementById(id);
 let signedInUser = null;
 
-const LIVE_AUDIO_RATE=16000;
+const LIVE_AUDIO_RATE=8000;
+function encodeMuLaw(sample){
+  let value=Math.max(-1,Math.min(1,sample))*32768,sign=value<0?0x80:0;
+  if(value<0)value=-value;
+  value=Math.min(32635,value)+132;
+  let exponent=7,mask=0x4000;
+  while(exponent>0&&(value&mask)===0){exponent--;mask>>=1}
+  const mantissa=(value>>(exponent+3))&0x0f;
+  return (~(sign|(exponent<<4)|mantissa))&0xff;
+}
+function decodeMuLaw(byte){
+  const value=(~byte)&0xff,sign=value&0x80,exponent=(value>>4)&7,mantissa=value&0x0f;
+  let sample=((mantissa<<3)+132)<<exponent;sample-=132;
+  return (sign?-sample:sample)/32768;
+}
 function stopLiveAudio(call){
   if(!call)return;
   try{call.liveSocket?.close(1000,"call ended")}catch{}
@@ -24,13 +38,12 @@ function stopLiveAudio(call){
   call.audioProcessor=call.audioSource=call.remoteGain=call.audioContext=null;
   call.nextPlaybackAt=0;
 }
-function resampleTo16k(input,inputRate){
-  const ratio=inputRate/LIVE_AUDIO_RATE,count=Math.max(1,Math.floor(input.length/ratio)),output=new Int16Array(count);
+function resampleToMuLaw(input,inputRate){
+  const ratio=inputRate/LIVE_AUDIO_RATE,count=Math.max(1,Math.floor(input.length/ratio)),output=new Uint8Array(count);
   for(let i=0;i<count;i++){
     const from=Math.floor(i*ratio),to=Math.min(input.length,Math.max(from+1,Math.floor((i+1)*ratio)));
     let sum=0;for(let j=from;j<to;j++)sum+=input[j];
-    const sample=Math.max(-1,Math.min(1,sum/(to-from)));
-    output[i]=sample<0?sample*32768:sample*32767;
+    output[i]=encodeMuLaw(sum/(to-from));
   }
   return output;
 }
@@ -51,14 +64,14 @@ async function startLiveAudio(call){
         if(!AudioContextClass)throw new Error("Браузер не поддерживает аудиосвязь.");
         const context=getCallAudioContext();if(context.state!=="running")await context.resume();
         const source=context.createMediaStreamSource(call.stream);
-        const processor=context.createScriptProcessor(4096,1,1),silent=context.createGain();
+        const processor=context.createScriptProcessor(8192,1,1),silent=context.createGain();
         const remoteGain=context.createGain();remoteGain.gain.value=1;remoteGain.connect(context.destination);
         silent.gain.value=0;source.connect(processor);processor.connect(silent);silent.connect(context.destination);
         call.audioContext=context;call.audioSource=source;call.audioProcessor=processor;call.remoteGain=remoteGain;call.nextPlaybackAt=context.currentTime+.12;
         processor.onaudioprocess=event=>{
           if(activeCall!==call||socket.readyState!==WebSocket.OPEN)return;
           if(!call.stream.getAudioTracks().some(track=>track.enabled&&track.readyState==="live"))return;
-          const pcm=resampleTo16k(event.inputBuffer.getChannelData(0),context.sampleRate);
+          const pcm=resampleToMuLaw(event.inputBuffer.getChannelData(0),context.sampleRate);
           if(pcm.byteLength<=16384&&socket.bufferedAmount<65536)socket.send(pcm.buffer);
         };
         if(context.state!=="running")context.resume().catch(()=>{});
@@ -74,8 +87,8 @@ async function startLiveAudio(call){
         return;
       }
       if(!(event.data instanceof ArrayBuffer)||!call.audioContext||!call.remoteGain)return;
-      const samples=new Int16Array(event.data),context=call.audioContext,buffer=context.createBuffer(1,samples.length,LIVE_AUDIO_RATE),channel=buffer.getChannelData(0);
-      for(let i=0;i<samples.length;i++)channel[i]=samples[i]/32768;
+      const samples=new Uint8Array(event.data),context=call.audioContext,buffer=context.createBuffer(1,samples.length,LIVE_AUDIO_RATE),channel=buffer.getChannelData(0);
+      for(let i=0;i<samples.length;i++)channel[i]=decodeMuLaw(samples[i]);
       const player=context.createBufferSource();player.buffer=buffer;player.connect(call.remoteGain);
       const start=Math.max(context.currentTime+.08,call.nextPlaybackAt||0);call.nextPlaybackAt=start+buffer.duration;player.start(start);
       player.onended=()=>player.disconnect();
