@@ -421,8 +421,25 @@ async function proxyFirebaseAuthHelper(request,url){
   let responseBody=upstream.body;
   const contentType=upstream.headers.get("content-type")||"";
   if(pathname==="/__/auth/iframe"&&contentType.includes("text/html")&&upstream.ok){
-    const shim=`<script>
-(function(){
+    const shim='<script src="/__/auth/fross-network-shim.js"></script>';
+    const policy=outHeaders.get("content-security-policy");
+    if(policy){
+      const directives=policy.split(";").map(value=>value.trim()).filter(Boolean);
+      const scriptDirective=directives.findIndex(value=>/^script-src(?:-elem)?\\s/i.test(value));
+      if(scriptDirective>=0&&!/(^|\\s)'self'(\\s|$)/i.test(directives[scriptDirective]))directives[scriptDirective]+=" 'self'";
+      else if(scriptDirective<0){
+        const defaultDirective=directives.findIndex(value=>/^default-src\\s/i.test(value));
+        if(defaultDirective>=0&&!/(^|\\s)'self'(\\s|$)/i.test(directives[defaultDirective]))directives[defaultDirective]+=" 'self'";
+        else if(defaultDirective<0)directives.push("script-src 'self'");
+      }
+      outHeaders.set("Content-Security-Policy",directives.join("; "));
+    }
+    responseBody=new HTMLRewriter().on("head",{element(element){element.prepend(shim,{html:true})}}).transform(upstream).body;
+  }
+  return new Response(responseBody,{status:upstream.status,statusText:upstream.statusText,headers:outHeaders});
+}
+function firebaseAuthNetworkShim(){
+  const code=`(function(){
   function routeFirebaseProjectConfig(value){
     try{
       var url=new URL(typeof value==="string"?value:value.url,location.href);
@@ -447,11 +464,8 @@ async function proxyFirebaseAuthHelper(request,url){
       return originalFetch(new Request(routed,input),init);
     };
   }
-})();
-</script>`;
-    responseBody=new HTMLRewriter().on("head",{element(element){element.prepend(shim,{html:true})}}).transform(upstream).body;
-  }
-  return new Response(responseBody,{status:upstream.status,statusText:upstream.statusText,headers:outHeaders});
+})();`;
+  return new Response(code,{status:200,headers:{"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
 async function proxyFirebaseProjectConfig(request,url){
   if(request.method!=="GET")return new Response("Method not allowed.",{status:405});
@@ -584,6 +598,7 @@ export class CallRoom {
 }
 export default {async fetch(request,env){
   const url=new URL(request.url);
+  if(url.pathname==="/__/auth/fross-network-shim.js")return firebaseAuthNetworkShim();
   if(url.pathname==="/auth-google/identitytoolkit/v3/relyingparty/getProjectConfig"){
     try{return await proxyFirebaseProjectConfig(request,url)}
     catch(error){console.error("FROSS Firebase project config proxy failed:",error?.message||error);return json({error:"Firebase project configuration temporarily unavailable."},502)}
