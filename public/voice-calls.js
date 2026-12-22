@@ -144,8 +144,8 @@ function toggleRemoteAudio(){
 }
 async function toggleMicrophone(){
   const track=activeCall?.stream?.getAudioTracks()[0];if(!track)return;
-  track.enabled=!track.enabled;activeCall.localMuted=!track.enabled;$("call-status").textContent=track.enabled?"Микрофон включён.":"Микрофон выключен.";
-  const b=[...$("call-actions").querySelectorAll("button")].find(x=>x.dataset.action==="mute");if(b){const label=track.enabled?"Выключить микрофон":"Включить микрофон";b.setAttribute("aria-pressed",String(!track.enabled));b.setAttribute("aria-label",label);b.title=label;const span=b.querySelector(".call-action-label");if(span)span.textContent=label}
+  track.enabled=!track.enabled;activeCall.localMuted=!track.enabled;
+  const b=[...$("call-actions").querySelectorAll("button")].find(x=>x.dataset.action==="mute");if(b){const label=track.enabled?"Выключить микрофон":"Включить микрофон";b.setAttribute("aria-pressed",String(!track.enabled));b.setAttribute("aria-label",label);b.title=label;b.innerHTML=callIcon({label})+'<span class="call-action-label"></span>';b.querySelector(".call-action-label").textContent=label}
 }
 if(micSelect)micSelect.onchange=()=>changeMicrophone(micSelect.value);
 if(outputSelect)outputSelect.onchange=()=>changeAudioOutput(outputSelect.value);
@@ -229,6 +229,7 @@ function callIcon(action){
   const label=String(action.label||"").toLowerCase();
   if(label.includes("ответить"))return '<svg class="call-action-icon" viewBox="0 0 24 24"><path d="M4 5c0 8.3 6.7 15 15 15h1a1 1 0 0 0 1-1v-3.5a1 1 0 0 0-.8-1l-4-.8a1 1 0 0 0-1 .4l-1.7 2.1a13 13 0 0 1-5.7-5.7L9.9 8.8a1 1 0 0 0 .4-1l-.8-4a1 1 0 0 0-1-.8H5a1 1 0 0 0-1 1z"/></svg>';
   if(label.includes("отклонить")||label.includes("завершить")||label.includes("закрыть"))return '<svg class="call-action-icon" viewBox="0 0 24 24"><path d="M3 14c4.8-4.2 13.2-4.2 18 0l-2.2 3.2a1.5 1.5 0 0 1-1.8.5l-2.5-1.1a1.5 1.5 0 0 1-.9-1.4v-1.1a17 17 0 0 0-3.2 0v1.1a1.5 1.5 0 0 1-.9 1.4L7 17.7a1.5 1.5 0 0 1-1.8-.5z"/></svg>';
+  if(label.includes("включить микрофон"))return '<svg class="call-action-icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8M3 3l18 18"/></svg>';
   if(label.includes("микрофон"))return '<svg class="call-action-icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></svg>';
   if(label.includes("звук"))return '<svg class="call-action-icon" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9z"/><path d="M16 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg>';
   if(label.includes("экран"))return '<svg class="call-action-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m-5-9 3-3 2 2 4-4"/></svg>';
@@ -454,7 +455,7 @@ function listenForCalls(uid) {
       const data = change.doc.data();
       if(data.status==="ringing"){
         const createdAt=data.createdAt?.toMillis?.()||0;
-        if(!createdAt||Date.now()-createdAt>90*1000){
+        if(createdAt&&Date.now()-createdAt>90*1000){
           updateDoc(doc(db,"calls",change.doc.id),{status:"ended",endedAt:serverTimestamp(),updatedAt:serverTimestamp()}).catch(()=>{});
           seenIncoming.delete(change.doc.id);
           continue;
