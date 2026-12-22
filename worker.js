@@ -420,6 +420,7 @@ function corsResponse(request,response){
   headers.set("Access-Control-Allow-Headers","Authorization, Content-Type");
   headers.set("Access-Control-Max-Age","86400");
   headers.append("Vary","Origin");
+  if(response.webSocket)return new Response(null,{status:101,webSocket:response.webSocket,headers});
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
 export class CallRoom {
