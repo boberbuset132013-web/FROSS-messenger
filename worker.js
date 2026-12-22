@@ -430,6 +430,7 @@ export class CallRoom {
     const pair=new WebSocketPair(),client=pair[0],server=pair[1];
     server.serializeAttachment({uid,joinedAt:Date.now()});
     this.state.acceptWebSocket(server);
+    if(sockets.length)try{server.send(JSON.stringify({type:"peer-present"}))}catch{}
     for(const socket of sockets){try{socket.send(JSON.stringify({type:"peer-joined"}))}catch{}}
     return new Response(null,{status:101,webSocket:client});
   }
