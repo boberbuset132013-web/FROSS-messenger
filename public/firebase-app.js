@@ -22,6 +22,14 @@ const firebaseConfig = {
 const FROSS_API_ORIGIN = window.FROSS_NATIVE_APP ? "https://fross-messenger.boberbuset132013.workers.dev" : "";
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+// Route Firebase Auth REST requests and token refresh through the FROSS Worker.
+// OAuth helper pages still use authDomain; only the Auth API hosts are changed.
+try {
+  const authProxy = new URL(FROSS_API_ORIGIN || window.location.origin);
+  auth.config.apiHost = authProxy.host;
+  auth.config.tokenApiHost = authProxy.host;
+  auth.config.apiScheme = authProxy.protocol.replace(":","");
+} catch (error) { console.warn("FROSS Firebase Auth proxy could not be configured:",error); }
 const db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -148,8 +156,8 @@ async function googleLogin(){
   try{
     creatingAccount = true;
     const provider=new GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});
-    const mobile=window.matchMedia?.("(max-width: 700px)").matches||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if(mobile){await signInWithRedirect(auth,provider);return;}
+    // Popup is preferred on mobile too: it avoids redirect-helper storage
+    // failures in browsers with partitioned third-party cookies.
     const result = await signInWithPopup(auth,provider);
     const user = result.user;
     const profile = await getDoc(doc(db,"publicUsers",user.uid));
