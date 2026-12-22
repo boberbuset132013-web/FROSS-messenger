@@ -425,12 +425,18 @@ async function proxyFirebaseAuthHelper(request,url){
     const policy=outHeaders.get("content-security-policy");
     if(policy){
       const directives=policy.split(";").map(value=>value.trim()).filter(Boolean);
-      const scriptDirective=directives.findIndex(value=>/^script-src(?:-elem)?\\s/i.test(value));
-      if(scriptDirective>=0&&!/(^|\\s)'self'(\\s|$)/i.test(directives[scriptDirective]))directives[scriptDirective]+=" 'self'";
-      else if(scriptDirective<0){
-        const defaultDirective=directives.findIndex(value=>/^default-src\\s/i.test(value));
-        if(defaultDirective>=0&&!/(^|\\s)'self'(\\s|$)/i.test(directives[defaultDirective]))directives[defaultDirective]+=" 'self'";
-        else if(defaultDirective<0)directives.push("script-src 'self'");
+      const directiveName=value=>(value.split(/\\s+/,1)[0]||"").toLowerCase();
+      let scriptDirective=directives.findIndex(value=>directiveName(value)==="script-src");
+      if(scriptDirective<0)scriptDirective=directives.findIndex(value=>directiveName(value)==="script-src-elem");
+      if(scriptDirective>=0){
+        const tokens=directives[scriptDirective].split(" ");
+        if(!tokens.includes("'self'"))directives[scriptDirective]+=" 'self'";
+      }else{
+        const defaultDirective=directives.findIndex(value=>directiveName(value)==="default-src");
+        if(defaultDirective>=0){
+          const tokens=directives[defaultDirective].split(" ");
+          if(!tokens.includes("'self'"))directives[defaultDirective]+=" 'self'";
+        }else directives.push("script-src 'self'");
       }
       outHeaders.set("Content-Security-Policy",directives.join("; "));
     }
@@ -442,7 +448,8 @@ function firebaseAuthNetworkShim(){
   const code=`(function(){
   function routeFirebaseProjectConfig(value){
     try{
-      var url=new URL(typeof value==="string"?value:value.url,location.href);
+      var source=typeof value==="string"?value:(value&&(value.url||value.href));if(!source)return value;
+      var url=new URL(source,location.href);
       if(url.hostname==="www.googleapis.com"&&url.pathname==="/identitytoolkit/v3/relyingparty/getProjectConfig"){
         return "/auth-google/identitytoolkit/v3/relyingparty/getProjectConfig"+url.search+url.hash;
       }
