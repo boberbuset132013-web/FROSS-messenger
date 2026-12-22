@@ -529,11 +529,13 @@ async function proxyFirebaseFirestore(request,url){
   if(body&&body.byteLength>8*1024*1024)return json({error:"Firestore request is too large."},413);
   const target="https://firestore.googleapis.com"+url.pathname+url.search;
   const upstream=await fetch(new Request(target,{method:request.method,headers,body,redirect:"manual"}));
-  const responseHeaders=new Headers();
-  for(const name of ["content-type","content-range","retry-after"]) {
-    const value=upstream.headers.get(name);if(value)responseHeaders.set(name,value);
-  }
+  // WebChannel uses response headers such as X-HTTP-Session-Id and
+  // X-HTTP-Initial-Response during its handshake. Forward them instead of
+  // allow-listing only Content-Type, otherwise Listen sessions cannot start.
+  const responseHeaders=new Headers(upstream.headers);
+  for(const name of ["connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","content-length"])responseHeaders.delete(name);
   responseHeaders.set("Cache-Control","no-store");
+  responseHeaders.set("X-FROSS-Firestore-Upstream-Status",String(upstream.status));
   return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:responseHeaders});
 }
 async function api(request,env,url){
@@ -563,6 +565,7 @@ function corsResponse(request,response){
   const allowedHeaders=new Set(["authorization","content-type","x-firebase-locale","x-firebase-gmpid","x-firebase-client","x-firebase-client-log-type","x-client-version","x-goog-api-key","x-goog-api-client","x-goog-request-params","x-goog-authuser","x-goog-pageid","x-user-agent","x-http-session-id"]);
   headers.set("Access-Control-Allow-Headers",requested.length?requested.filter(value=>allowedHeaders.has(value)).join(", "):"Authorization, Content-Type, X-Firebase-Locale, X-Firebase-GMPID, X-Firebase-Client");
   headers.set("Access-Control-Max-Age","86400");
+  headers.set("Access-Control-Expose-Headers","X-HTTP-Session-Id, X-HTTP-Initial-Response, X-Client-Wire-Protocol, X-FROSS-Firestore-Upstream-Status");
   headers.append("Vary","Origin");
   if(response.webSocket)return new Response(null,{status:101,webSocket:response.webSocket,headers});
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
