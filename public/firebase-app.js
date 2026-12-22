@@ -1826,7 +1826,7 @@ if(attachmentButton&&attachmentInput){
         const message={senderUid:me.uid,username:me.username,displayName:me.displayName||me.username,avatarUrl:me.avatarUrl||"",profileColor:me.profileColor||S.profileColor||"",text:"",attachment,readBy:[me.uid],createdAt:serverTimestamp()};
         if(replyTarget){message.replyTo={id:replyTarget.id,senderUid:replyTarget.senderUid,displayName:replyTarget.displayName,text:replyTarget.text.slice(0,160)};replyTarget=null;$("reply-preview")?.remove()}
         await publishChatMessage(chatId,message,summary);progress.update(100);setTimeout(()=>progress.remove(),900);
-      }catch(error){console.error("FROSS chat attachment upload failed:",{code:error?.code,message:error?.message});progress.remove();alert("Не удалось загрузить или отправить «"+file.name+"».\\n"+(error?.code||"Ошибка Firebase")+": "+authError(error)+"\\n\\nПроверь подключение к интернету и повтори попытку.")}
+      }catch(error){console.error("FROSS chat attachment upload failed:",{code:error?.code,message:error?.message});progress.remove();alert("Не удалось загрузить или отправить «"+file.name+"».\n"+(error?.code||"Ошибка Firebase")+": "+authError(error)+"\n\nПроверь подключение к интернету и повтори попытку.")}
       finally{attachmentButton.disabled=false}
     }
   };
